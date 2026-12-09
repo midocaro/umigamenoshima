@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ウミガメの島</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- 背景固定レイヤー -->
+  <div id="bg-layer"></div>
+
+  <!-- 全画面ダイスロール画面（タップで振る） -->
+  <div id="dice-screen" class="dice-screen hidden" onclick="handleDiceScreenTap()">
+    <div class="dice-screen-content">
+      <div id="dice-screen-header" class="dice-screen-player-badge">赤カメの手番</div>
+      <div id="dice-screen-title" class="dice-screen-title">画面をタップしてサイコロを振ろう！</div>
+      
+      <div class="dice-stage">
+        <div id="big-dice" class="big-dice">🎲</div>
+      </div>
+
+      <div id="dice-screen-message" class="dice-screen-message">どこをタップしてもOK！</div>
+      <div id="dice-screen-result" class="dice-screen-result hidden"></div>
+    </div>
+  </div>
+
+  <!-- 固定ヘッダーUI -->
+  <header id="fixed-header">
+    <div class="header-left">
+      <h1 class="game-title">🐢 ウミガメの島</h1>
+      <span id="deck-count-badge" class="badge">残り卵カード: 18枚</span>
+    </div>
+    <div class="header-right">
+      <button id="btn-restart" class="btn-sub" onclick="confirmReset()">リセット</button>
+    </div>
+  </header>
+
+  <!-- プレイヤー参加・設定モーダル -->
+  <div id="setup-modal" class="modal-overlay">
+    <div class="modal-card">
+      <h2>プレイヤー設定</h2>
+      <p>遊ぶ人数（2〜7名）を選択してください：</p>
+      <div class="player-count-selector">
+        <button type="button" class="btn-num" onclick="setPlayerCount(2)">2人</button>
+        <button type="button" class="btn-num" onclick="setPlayerCount(3)">3人</button>
+        <button type="button" class="btn-num" onclick="setPlayerCount(4)">4人</button>
+        <button type="button" class="btn-num" onclick="setPlayerCount(5)">5人</button>
+        <button type="button" class="btn-num" onclick="setPlayerCount(6)">6人</button>
+        <button type="button" class="btn-num active" onclick="setPlayerCount(7)">7人</button>
+      </div>
+      <div id="player-names-container"></div>
+      <button id="btn-start-game" class="btn-primary-large" onclick="startGame()">ゲーム開始！</button>
+    </div>
+  </div>
+
+  <!-- ゲーム終了・結果モーダル -->
+  <div id="result-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <h2>🏆 ゲーム終了！</h2>
+      <div id="ranking-list"></div>
+      <button class="btn-primary-large" onclick="resetGame()">もう一度遊ぶ</button>
+    </div>
+  </div>
+
+  <!-- メイン拡大縮小コンテナ -->
+  <div id="zoom-container">
+    <div class="game-layout">
+      
+      <!-- 左側：盤面エリア -->
+      <div class="board-wrapper">
+        <div id="board" class="board-oval-container">
+          <!-- 中央：現在の卵カード置き場 -->
+          <div class="board-center">
+            <div class="egg-card-slot">
+              <span class="egg-label">現在の産卵場</span>
+              <div id="current-egg-card" class="egg-card">?</div>
+              <span class="egg-sub">周回ボーナス</span>
+            </div>
+            <div id="board-message" class="board-message">ゲーム準備中</div>
+          </div>
+          <!-- 21個のマス目はJavaScriptで動的生成 -->
+        </div>
+      </div>
+
+      <!-- 右側：操作パネル ＆ スコアボード -->
+      <div class="side-panel">
+        
+        <!-- 現在の手番インフォ -->
+        <div class="turn-card">
+          <div class="turn-header">
+            <span class="turn-label">手番</span>
+            <div id="active-player-badge" class="player-pill">P1</div>
+          </div>
+          <div id="turn-instruction" class="turn-instruction">
+            サイコロを振ってください
+          </div>
+
+          <!-- ダイス表示エリア -->
+          <div class="dice-roll-area">
+            <div class="dice-slots">
+              <div id="dice-1" class="dice">-</div>
+              <div id="dice-2" class="dice hidden">-</div>
+              <div id="dice-3" class="dice hidden">-</div>
+            </div>
+            <div class="dice-calc">
+              <span id="dice-calc-formula">合計: 0 × 0個 = 0マス</span>
+            </div>
+          </div>
+
+          <!-- 操作ボタン -->
+          <div class="action-buttons">
+            <button id="btn-roll" class="btn-action btn-roll" onclick="openDiceScreen()">
+              🎲 サイコロを振る
+            </button>
+            <button id="btn-stop" class="btn-action btn-stop" onclick="handleStop()" disabled>
+              ✋ ここで進む
+            </button>
+          </div>
+        </div>
+
+        <!-- スコア・プレイヤー状況一覧 -->
+        <div class="scoreboard-card">
+          <h3>現在のスコア</h3>
+          <div id="player-status-list" class="player-status-list"></div>
+        </div>
+
+        <!-- ログ表示 -->
+        <div class="log-card">
+          <h3>ゲームログ</h3>
+          <div id="game-log" class="game-log"></div>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 固定フッターバナー -->
+  <footer id="fixed-footer">
+    <a href="https://sites.google.com/view/k-system-lab/ホーム" target="_blank" rel="noopener noreferrer">
+      K-System Lab | Educational Tools &amp; System Solutions
+    </a>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
