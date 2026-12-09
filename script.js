@@ -9,7 +9,10 @@
     { label: '黄カメ', hex: '#eab308' },
     { label: '紫カメ', hex: '#a855f7' },
     { label: '橙カメ', hex: '#f97316' },
-    { label: '白カメ', hex: '#06b6d4' }
+    { label: '白カメ', hex: '#06b6d4' },
+    { label: '桃カメ', hex: '#ec4899' },
+    { label: '茶カメ', hex: '#92400e' },
+    { label: '黒カメ', hex: '#334155' }
   ];
 
   // 卵カードデッキ（合計24枚：1点〜7点）
@@ -138,7 +141,7 @@
    * ========================================================= */
   window.addEventListener('DOMContentLoaded', () => {
     initBoardLayout();
-    setPlayerCount(7);
+    setPlayerCount(10);
     autoFitZoom();
   });
 
@@ -552,7 +555,7 @@
       const stack = board[pos];
       const count = stack.length;
 
-      const stepY = count > 1 ? 16 : 0; 
+      const stepY = count > 1 ? Math.min(16, Math.floor(96 / (count - 1))) : 0; 
       const startOffsetY = count > 1 ? ((count - 1) * stepY) / 2 : 0;
 
       stack.forEach((playerId, indexInStack) => {

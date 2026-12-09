@@ -41,14 +41,17 @@
   <div id="setup-modal" class="modal-overlay">
     <div class="modal-card">
       <h2>プレイヤー設定</h2>
-      <p>遊ぶ人数（2〜7名）を選択してください：</p>
+      <p>遊ぶ人数（2〜10名）を選択してください：</p>
       <div class="player-count-selector">
         <button type="button" class="btn-num" onclick="setPlayerCount(2)">2人</button>
         <button type="button" class="btn-num" onclick="setPlayerCount(3)">3人</button>
         <button type="button" class="btn-num" onclick="setPlayerCount(4)">4人</button>
         <button type="button" class="btn-num" onclick="setPlayerCount(5)">5人</button>
         <button type="button" class="btn-num" onclick="setPlayerCount(6)">6人</button>
-        <button type="button" class="btn-num active" onclick="setPlayerCount(7)">7人</button>
+        <button type="button" class="btn-num" onclick="setPlayerCount(7)">7人</button>
+        <button type="button" class="btn-num" onclick="setPlayerCount(8)">8人</button>
+        <button type="button" class="btn-num" onclick="setPlayerCount(9)">9人</button>
+        <button type="button" class="btn-num active" onclick="setPlayerCount(10)">10人</button>
       </div>
       <div id="player-names-container"></div>
       <button id="btn-start-game" class="btn-primary-large" onclick="startGame()">ゲーム開始！</button>
