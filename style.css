@@ -876,7 +876,7 @@
 
 
 /* =========================================================
- * 視線入力（2秒注視）＆ 左右分割選択画面スタイル
+ * カメラ視線入力（MediaPipe FaceLandmarker）＆ 左右分割選択画面
  * ========================================================= */
 body.hide-gaze-gauge .gaze-gauge-wrap {
   visibility: hidden !important;
@@ -909,6 +909,71 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   transition: width 0.05s linear;
 }
 
+/* カメラプレビュー＆視線モニター（右下フローティング） */
+.camera-monitor {
+  position: fixed;
+  right: 14px;
+  bottom: 44px;
+  width: 172px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 2px solid #38bdf8;
+  border-radius: 14px;
+  padding: 6px;
+  z-index: 3500;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #f8fafc;
+}
+
+.camera-video-wrap {
+  position: relative;
+  width: 100%;
+  height: 108px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #020617;
+}
+
+#gaze-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.camera-status-text {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-align: center;
+  color: #facc15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.camera-gaze-meter {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 9999px;
+}
+
+.camera-gaze-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2px solid #ffffff;
+  transform: translate(-50%, -50%);
+  transition: left 0.06s linear;
+}
+
 /* 左右分割選択画面 */
 .choice-screen {
   position: fixed;
@@ -930,14 +995,14 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   justify-content: space-between;
   align-items: center;
   padding: 12px 24px;
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(15, 23, 42, 0.92);
   border-bottom: 1px solid rgba(255, 255, 255, 0.15);
   gap: 12px;
 }
 
 .choice-status-info {
   color: #f8fafc;
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   font-weight: 800;
   text-align: center;
   flex: 1;
@@ -1101,7 +1166,39 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   transition: width 0.05s linear;
 }
 
-/* ヘッダー＆設定モーダル内の視線ゲージ設定 */
+/* 盤面操作パネルの「選択画面に進む」ボタン */
+.action-buttons-single {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.btn-go-choice {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  color: #ffffff;
+  font-size: 1.12rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+  transition: transform 0.15s, filter 0.15s;
+  letter-spacing: 0.03em;
+}
+.btn-go-choice:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.btn-go-choice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(1);
+  box-shadow: none;
+}
+
+/* ヘッダー＆設定モーダル内の視線設定 */
 .header-right {
   display: flex;
   align-items: center;
@@ -1114,18 +1211,27 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   color: #1d4ed8;
 }
 
+.btn-camera-on {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+}
+
 .gaze-setting-row {
   background: #f1f5f9;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
-  padding: 8px 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .gaze-checkbox-label {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 700;
   color: #0f172a;
   cursor: pointer;

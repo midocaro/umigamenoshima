@@ -4,19 +4,30 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
   <!-- 背景固定レイヤー -->
   <div id="bg-layer"></div>
 
-  <!-- 左右分割：行動選択画面（タッチ＆2秒視線入力対応） -->
+  <!-- 内蔵カメラ視線モニター（カメラON時に右下表示） -->
+  <div id="camera-monitor" class="camera-monitor hidden">
+    <div class="camera-video-wrap">
+      <video id="gaze-video" autoplay playsinline muted></video>
+    </div>
+    <div id="camera-status-text" class="camera-status-text">カメラ準備中...</div>
+    <div class="camera-gaze-meter">
+      <div id="camera-gaze-dot" class="camera-gaze-dot"></div>
+    </div>
+  </div>
+
+  <!-- 左右分割：行動選択画面（タッチ＆カメラ視線2秒入力対応） -->
   <div id="choice-screen" class="choice-screen hidden">
     <div class="choice-top-bar">
       <div id="choice-player-badge" class="dice-screen-player-badge">赤カメの手番</div>
       <div id="choice-status-info" class="choice-status-info">1個目のサイコロを振ります</div>
-      <button type="button" class="btn-peek-board" onclick="hideChoiceScreenTemporarily()">👀 盤面を見る</button>
+      <button type="button" class="btn-peek-board" onclick="hideChoiceScreenTemporarily()">👀 盤面に戻る</button>
     </div>
 
     <div class="choice-split-container">
@@ -25,7 +36,7 @@
         <div class="choice-pane-inner">
           <div class="choice-icon">🎲</div>
           <div id="choice-roll-title" class="choice-label">サイコロを振る</div>
-          <div id="choice-roll-sub" class="choice-sub">タッチ または 2秒見続ける</div>
+          <div id="choice-roll-sub" class="choice-sub">タッチ または 左を2秒見る</div>
           <div class="gaze-gauge-wrap">
             <div id="gauge-choice-left" class="gaze-gauge-bar"></div>
           </div>
@@ -37,7 +48,7 @@
         <div class="choice-pane-inner">
           <div class="choice-icon">🐢</div>
           <div id="choice-move-title" class="choice-label">移動する</div>
-          <div id="choice-move-sub" class="choice-sub">タッチ または 2秒見続ける</div>
+          <div id="choice-move-sub" class="choice-sub">タッチ または 右を2秒見る</div>
           <div class="gaze-gauge-wrap">
             <div id="gauge-choice-right" class="gaze-gauge-bar"></div>
           </div>
@@ -46,7 +57,7 @@
     </div>
   </div>
 
-  <!-- 全画面ダイスロール画面（タッチ＆2秒視線入力＋やり直し対応） -->
+  <!-- 全画面ダイスロール画面（タッチ＆カメラ視線2秒入力＋やり直し対応） -->
   <div id="dice-screen" class="dice-screen hidden">
     <div id="dice-gaze-zone" class="dice-gaze-zone">
       <div class="dice-screen-content">
@@ -57,7 +68,7 @@
           <div id="big-dice" class="big-dice">🎲</div>
         </div>
 
-        <div id="dice-screen-message" class="dice-screen-message">タッチ または 2秒間見続けると振れます</div>
+        <div id="dice-screen-message" class="dice-screen-message">タッチ または 画面を2秒間見続けると振れます</div>
 
         <!-- 2秒視線入力ゲージ -->
         <div id="dice-gaze-gauge-wrap" class="gaze-gauge-wrap dice-gauge-wrap">
@@ -86,10 +97,12 @@
       <span id="deck-count-badge" class="badge">残り卵カード: 18枚</span>
     </div>
     <div class="header-right">
+      <button id="btn-camera-toggle" class="btn-sub" onclick="toggleCameraGaze()" title="内蔵カメラによる視線入力をON/OFFします">
+        📷 カメラ視線: OFF
+      </button>
       <button id="btn-gaze-toggle" class="btn-sub btn-gaze-on" onclick="toggleGazeGauge()" title="2秒注視ゲージの表示・非表示を切り替えます">
         👁️ 視線ゲージ: ON
       </button>
-      <button id="btn-open-choice" class="btn-sub" onclick="openChoiceScreen()">選択画面</button>
       <button id="btn-restart" class="btn-sub" onclick="confirmReset()">リセット</button>
     </div>
   </header>
@@ -112,8 +125,12 @@
       </div>
       <div class="gaze-setting-row">
         <label class="gaze-checkbox-label">
+          <input type="checkbox" id="chk-camera-gaze" checked>
+          <span>📷 内蔵カメラで視線入力を使う（開始時に起動）</span>
+        </label>
+        <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-gaze-gauge" checked onchange="setGazeGaugeVisible(this.checked)">
-          <span>視線入力の2秒ゲージを表示する</span>
+          <span>👁️ 視線入力の2秒ゲージを表示する</span>
         </label>
       </div>
       <div id="player-names-container"></div>
@@ -160,7 +177,7 @@
             <div id="active-player-badge" class="player-pill">P1</div>
           </div>
           <div id="turn-instruction" class="turn-instruction">
-            サイコロを振ってください
+            コマの位置を確認して「選択画面に進む」を押してください
           </div>
 
           <!-- ダイス表示エリア -->
@@ -175,13 +192,10 @@
             </div>
           </div>
 
-          <!-- 操作ボタン -->
-          <div class="action-buttons">
-            <button id="btn-roll" class="btn-action btn-roll" onclick="openDiceScreen()">
-              🎲 サイコロを振る
-            </button>
-            <button id="btn-stop" class="btn-action btn-stop" onclick="handleStop()" disabled>
-              ✋ 移動する
+          <!-- 操作ボタン：クリックしてから選択画面へ移動 -->
+          <div class="action-buttons-single">
+            <button id="btn-go-choice" class="btn-go-choice" onclick="openChoiceScreen()">
+              ▶ 選択画面に進む
             </button>
           </div>
         </div>
@@ -210,6 +224,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=4"></script>
+  <script src="script.js?v=5"></script>
 </body>
 </html>
