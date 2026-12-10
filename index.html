@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -70,7 +70,7 @@
   <!-- 全画面ダイスロール画面（基本はタッチ／ボタンで視線入力に即時切替＋2秒やり直し） -->
   <div id="dice-screen" class="dice-screen hidden">
     <div class="dice-top-bar" onclick="event.stopPropagation()">
-      <div id="dice-moving-badge" class="dice-moving-info">移動するカメ: 赤カメ（プレイヤー1）</div>
+      <div id="dice-moving-badge" class="dice-moving-info">指示役: 赤カメ（プレイヤー1）</div>
       <div class="mode-controls">
         <span id="dice-mode-badge" class="mode-badge mode-badge-touch">👆 タッチ操作</span>
         <button type="button" id="btn-dice-gaze-toggle" class="btn-mode-toggle" onclick="toggleGazeInputMode(event)">
@@ -244,6 +244,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=7"></script>
+  <script src="script.js?v=8"></script>
 </body>
 </html>

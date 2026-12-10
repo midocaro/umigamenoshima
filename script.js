@@ -904,11 +904,11 @@ function openDiceScreen() {
   const redoArea = document.getElementById('dice-redo-area');
 
   if (movingBadge) {
-    movingBadge.innerText = `移動するカメ: ${getFullDisplayName(activePlayer)}`;
+    movingBadge.innerText = `指示役: ${getFullDisplayName(decisionMaker)}`;
   }
   if (rollerBanner) {
-    rollerBanner.innerText = `サイコロ振るのは${getFullDisplayName(decisionMaker)}です`;
-    rollerBanner.style.backgroundColor = decisionMaker.color;
+    rollerBanner.innerText = `サイコロ振るのは${getFullDisplayName(activePlayer)}です`;
+    rollerBanner.style.backgroundColor = activePlayer.color;
   }
 
   res.classList.add('hidden');
@@ -1328,8 +1328,8 @@ function updateUI() {
     instructionEl.innerText = `${getFullDisplayName(activePlayer)} の手番です。コマを確認して「選択画面に進む」を押してください。`;
   } else {
     instructionEl.innerHTML = `
-      移動するのは <b>${getFullDisplayName(activePlayer)}</b> ですが、<br>
-      背中に乗っている <b>${getFullDisplayName(decisionMaker)}</b> が決定します！
+      移動・サイコロは <b>${getFullDisplayName(activePlayer)}</b> ですが、<br>
+      背中に乗っている <b>${getFullDisplayName(decisionMaker)}</b> が指示役です！
     `;
   }
 
