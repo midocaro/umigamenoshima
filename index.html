@@ -4,30 +4,36 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
   <!-- 背景固定レイヤー -->
   <div id="bg-layer"></div>
 
-  <!-- 内蔵カメラ視線モニター（カメラON時に右下表示） -->
+  <!-- 内蔵カメラ待機モニター（カメラ待機ON時に右下表示） -->
   <div id="camera-monitor" class="camera-monitor hidden">
     <div class="camera-video-wrap">
       <video id="gaze-video" autoplay playsinline muted></video>
     </div>
-    <div id="camera-status-text" class="camera-status-text">カメラ準備中...</div>
+    <div id="camera-status-text" class="camera-status-text">待機中（タッチ操作）</div>
     <div class="camera-gaze-meter">
       <div id="camera-gaze-dot" class="camera-gaze-dot"></div>
     </div>
   </div>
 
-  <!-- 左右分割：行動選択画面（タッチ＆カメラ視線2秒入力対応） -->
+  <!-- 左右分割：行動選択画面（基本はタッチ／ボタンで視線入力に即時切替） -->
   <div id="choice-screen" class="choice-screen hidden">
     <div class="choice-top-bar">
       <div id="choice-player-badge" class="dice-screen-player-badge">赤カメの手番</div>
       <div id="choice-status-info" class="choice-status-info">1個目のサイコロを振ります</div>
-      <button type="button" class="btn-peek-board" onclick="hideChoiceScreenTemporarily()">👀 盤面に戻る</button>
+      <div class="mode-controls">
+        <span id="choice-mode-badge" class="mode-badge mode-badge-touch">👆 タッチ操作</span>
+        <button type="button" id="btn-choice-gaze-toggle" class="btn-mode-toggle" onclick="toggleGazeInputMode(event)">
+          👁️ 視線入力にする
+        </button>
+        <button type="button" class="btn-peek-board" onclick="hideChoiceScreenTemporarily()">👀 盤面に戻る</button>
+      </div>
     </div>
 
     <div class="choice-split-container">
@@ -36,7 +42,7 @@
         <div class="choice-pane-inner">
           <div class="choice-icon">🎲</div>
           <div id="choice-roll-title" class="choice-label">サイコロを振る</div>
-          <div id="choice-roll-sub" class="choice-sub">タッチ または 左を2秒見る</div>
+          <div id="choice-roll-sub" class="choice-sub">画面をタッチして選択</div>
           <div class="gaze-gauge-wrap">
             <div id="gauge-choice-left" class="gaze-gauge-bar"></div>
           </div>
@@ -48,7 +54,7 @@
         <div class="choice-pane-inner">
           <div class="choice-icon">🐢</div>
           <div id="choice-move-title" class="choice-label">移動する</div>
-          <div id="choice-move-sub" class="choice-sub">タッチ または 右を2秒見る</div>
+          <div id="choice-move-sub" class="choice-sub">画面をタッチして選択</div>
           <div class="gaze-gauge-wrap">
             <div id="gauge-choice-right" class="gaze-gauge-bar"></div>
           </div>
@@ -57,20 +63,29 @@
     </div>
   </div>
 
-  <!-- 全画面ダイスロール画面（タッチ＆カメラ視線2秒入力＋やり直し対応） -->
+  <!-- 全画面ダイスロール画面（基本はタッチ／ボタンで視線入力に即時切替＋2秒やり直し） -->
   <div id="dice-screen" class="dice-screen hidden">
+    <div class="dice-top-bar" onclick="event.stopPropagation()">
+      <div id="dice-screen-header" class="dice-screen-player-badge">赤カメの手番</div>
+      <div class="mode-controls">
+        <span id="dice-mode-badge" class="mode-badge mode-badge-touch">👆 タッチ操作</span>
+        <button type="button" id="btn-dice-gaze-toggle" class="btn-mode-toggle" onclick="toggleGazeInputMode(event)">
+          👁️ 視線入力にする
+        </button>
+      </div>
+    </div>
+
     <div id="dice-gaze-zone" class="dice-gaze-zone">
       <div class="dice-screen-content">
-        <div id="dice-screen-header" class="dice-screen-player-badge">赤カメの手番</div>
-        <div id="dice-screen-title" class="dice-screen-title">画面をタッチか2秒見続けてサイコロを振ろう！</div>
+        <div id="dice-screen-title" class="dice-screen-title">画面をタッチしてサイコロを振ろう！</div>
         
         <div class="dice-stage">
           <div id="big-dice" class="big-dice">🎲</div>
         </div>
 
-        <div id="dice-screen-message" class="dice-screen-message">タッチ または 画面を2秒間見続けると振れます</div>
+        <div id="dice-screen-message" class="dice-screen-message">画面のどこかをタッチしてください！</div>
 
-        <!-- 2秒視線入力ゲージ -->
+        <!-- 2秒視線入力ゲージ（視線入力ON時のみ表示） -->
         <div id="dice-gaze-gauge-wrap" class="gaze-gauge-wrap dice-gauge-wrap">
           <div id="gauge-dice-screen" class="gaze-gauge-bar"></div>
         </div>
@@ -80,7 +95,7 @@
     </div>
 
     <!-- 振った直後の2秒間「やり直し」エリア -->
-    <div id="dice-redo-area" class="dice-redo-area hidden">
+    <div id="dice-redo-area" class="dice-redo-area hidden" onclick="event.stopPropagation()">
       <button type="button" id="btn-dice-redo" class="btn-dice-redo" onclick="handleDiceRedo(event)">
         🔄 やり直し（振り直す）
       </button>
@@ -97,8 +112,8 @@
       <span id="deck-count-badge" class="badge">残り卵カード: 18枚</span>
     </div>
     <div class="header-right">
-      <button id="btn-camera-toggle" class="btn-sub" onclick="toggleCameraGaze()" title="内蔵カメラによる視線入力をON/OFFします">
-        📷 カメラ視線: OFF
+      <button id="btn-camera-toggle" class="btn-sub" onclick="toggleCameraStandby()" title="内蔵カメラを裏で待機起動しておきます（ラグなしで視線入力に切替可能）">
+        📷 カメラ待機: OFF
       </button>
       <button id="btn-gaze-toggle" class="btn-sub btn-gaze-on" onclick="toggleGazeGauge()" title="2秒注視ゲージの表示・非表示を切り替えます">
         👁️ 視線ゲージ: ON
@@ -125,8 +140,8 @@
       </div>
       <div class="gaze-setting-row">
         <label class="gaze-checkbox-label">
-          <input type="checkbox" id="chk-camera-gaze" checked>
-          <span>📷 内蔵カメラで視線入力を使う（開始時に起動）</span>
+          <input type="checkbox" id="chk-camera-standby" checked>
+          <span>📷 内蔵カメラを待機起動しておく（待ち時間ゼロで視線切替）</span>
         </label>
         <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-gaze-gauge" checked onchange="setGazeGaugeVisible(this.checked)">
@@ -224,6 +239,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=5"></script>
+  <script src="script.js?v=6"></script>
 </body>
 </html>

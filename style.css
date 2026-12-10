@@ -876,11 +876,18 @@
 
 
 /* =========================================================
- * カメラ視線入力（MediaPipe FaceLandmarker）＆ 左右分割選択画面
+ * タッチ基本 ＆ ワンタップ視線入力切替UI（視覚化対応）
  * ========================================================= */
 body.hide-gaze-gauge .gaze-gauge-wrap {
   visibility: hidden !important;
   opacity: 0 !important;
+}
+
+/* タッチモード時は注視ゲージを非表示（視線モード時のみ表示） */
+.choice-screen:not(.gaze-active) .gaze-gauge-wrap,
+.dice-screen:not(.gaze-active) .gaze-gauge-wrap {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .gaze-gauge-wrap {
@@ -893,6 +900,7 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   border: 2px solid rgba(255, 255, 255, 0.75);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
   margin-top: 8px;
+  transition: opacity 0.18s ease;
 }
 
 .dice-gauge-wrap {
@@ -909,28 +917,110 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   transition: width 0.05s linear;
 }
 
+/* 視線入力ON時の画面外周ハイライト枠 */
+.choice-screen.gaze-active,
+.dice-screen.gaze-active {
+  box-shadow: inset 0 0 0 8px #facc15, inset 0 0 32px rgba(250, 204, 21, 0.55);
+  animation: gazeBorderPulse 1.6s infinite alternate ease-in-out;
+}
+
+@keyframes gazeBorderPulse {
+  0% {
+    box-shadow: inset 0 0 0 7px #facc15, inset 0 0 24px rgba(250, 204, 21, 0.4);
+  }
+  100% {
+    box-shadow: inset 0 0 0 10px #fb923c, inset 0 0 42px rgba(251, 146, 60, 0.65);
+  }
+}
+
+/* モード表示バッジ ＆ 視線切替ボタン */
+.mode-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.mode-badge {
+  padding: 6px 14px;
+  border-radius: 9999px;
+  font-size: 0.88rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.mode-badge-touch {
+  background: rgba(51, 65, 85, 0.9);
+  color: #e2e8f0;
+  border: 2px solid #94a3b8;
+}
+
+.mode-badge-gaze {
+  background: #facc15;
+  color: #0f172a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.75);
+  animation: pulseBadge 0.9s infinite alternate ease-in-out;
+}
+
+.btn-mode-toggle {
+  padding: 9px 18px;
+  border-radius: 12px;
+  font-size: 0.96rem;
+  font-weight: 900;
+  cursor: pointer;
+  border: 2px solid #ffffff;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.45);
+  transition: transform 0.15s, filter 0.15s, background 0.15s;
+  white-space: nowrap;
+}
+
+.btn-mode-toggle:hover {
+  transform: scale(1.03);
+  filter: brightness(1.08);
+}
+
+.btn-mode-toggle.is-gaze-on {
+  background: linear-gradient(135deg, #475569, #334155);
+  color: #f8fafc;
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
 /* カメラプレビュー＆視線モニター（右下フローティング） */
 .camera-monitor {
   position: fixed;
   right: 14px;
   bottom: 44px;
-  width: 172px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 2px solid #38bdf8;
+  width: 174px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 2px solid #64748b;
   border-radius: 14px;
   padding: 6px;
   z-index: 3500;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   display: flex;
   flex-direction: column;
   gap: 5px;
-  color: #f8fafc;
+  color: #cbd5e1;
+  transition: border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+  opacity: 0.8;
+}
+
+.camera-monitor.is-active {
+  background: rgba(15, 23, 42, 0.94);
+  border: 3px solid #facc15;
+  box-shadow: 0 0 20px rgba(250, 204, 21, 0.55), 0 8px 24px rgba(0, 0, 0, 0.5);
+  opacity: 1;
 }
 
 .camera-video-wrap {
   position: relative;
   width: 100%;
-  height: 108px;
+  height: 104px;
   border-radius: 8px;
   overflow: hidden;
   background: #020617;
@@ -947,17 +1037,21 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   font-size: 0.72rem;
   font-weight: 800;
   text-align: center;
-  color: #facc15;
+  color: #94a3b8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.camera-monitor.is-active .camera-status-text {
+  color: #facc15;
 }
 
 .camera-gaze-meter {
   position: relative;
   width: 100%;
   height: 8px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 9999px;
 }
 
@@ -968,10 +1062,14 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #38bdf8;
+  background: #94a3b8;
   border: 2px solid #ffffff;
   transform: translate(-50%, -50%);
-  transition: left 0.06s linear;
+  transition: left 0.06s linear, background-color 0.2s;
+}
+
+.camera-monitor.is-active .camera-gaze-dot {
+  background: #facc15;
 }
 
 /* 左右分割選択画面 */
@@ -981,13 +1079,14 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   left: 0;
   width: 100vw;
   height: calc(100vh - 56px - 36px);
-  background: rgba(15, 23, 42, 0.86);
+  background: rgba(15, 23, 42, 0.88);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   z-index: 2500;
   display: flex;
   flex-direction: column;
   animation: fadeIn 0.2s ease-out;
+  transition: box-shadow 0.2s ease;
 }
 
 .choice-top-bar {
@@ -998,14 +1097,16 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   background: rgba(15, 23, 42, 0.92);
   border-bottom: 1px solid rgba(255, 255, 255, 0.15);
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .choice-status-info {
   color: #f8fafc;
-  font-size: 1.2rem;
+  font-size: 1.15rem;
   font-weight: 800;
   text-align: center;
   flex: 1;
+  min-width: 240px;
 }
 
 .btn-peek-board {
@@ -1053,11 +1154,15 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   box-shadow: 0 14px 35px rgba(16, 185, 129, 0.45);
 }
 
-.choice-pane:not(.disabled):hover,
+.choice-pane:not(.disabled):hover {
+  transform: scale(1.012);
+  border-color: rgba(255, 255, 255, 0.9);
+}
+
 .choice-pane.gazing {
-  transform: scale(1.015);
-  border-color: #facc15;
-  box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.35), 0 18px 40px rgba(0, 0, 0, 0.5);
+  transform: scale(1.02);
+  border-color: #facc15 !important;
+  box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.45), 0 18px 40px rgba(0, 0, 0, 0.5);
 }
 
 .choice-pane.disabled {
@@ -1105,6 +1210,18 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
 .dice-screen {
   flex-direction: column;
   cursor: default;
+  transition: box-shadow 0.2s ease;
+}
+
+.dice-top-bar {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 28px;
+  background: rgba(15, 23, 42, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  z-index: 3050;
 }
 
 .dice-gaze-zone {
