@@ -412,6 +412,10 @@ function processGameEvent(ev, snapshot) {
  * 4. 画面自動フィット（iPad横向き・PCレスポンシブ）
  * ========================================================= */
 function autoFitZoom() {
+  const actualVh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const actualVw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  document.documentElement.style.setProperty('--app-vh', `${actualVh}px`);
+
   const zoomContainer = document.getElementById('zoom-container');
   if (!zoomContainer) return;
 
@@ -420,8 +424,8 @@ function autoFitZoom() {
   const headerHeight = 56;
   const footerHeight = 36;
 
-  const availWidth = window.innerWidth;
-  const availHeight = window.innerHeight - headerHeight - footerHeight;
+  const availWidth = actualVw;
+  const availHeight = actualVh - headerHeight - footerHeight;
 
   const scaleX = availWidth / baseWidth;
   const scaleY = availHeight / baseHeight;
@@ -439,6 +443,10 @@ function autoFitZoom() {
 }
 
 window.addEventListener('resize', autoFitZoom);
+window.addEventListener('orientationchange', () => setTimeout(autoFitZoom, 150));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', autoFitZoom);
+}
 
 /* =========================================================
  * 5. Web Audio API (効果音の合成)
