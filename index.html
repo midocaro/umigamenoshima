@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -25,7 +25,6 @@
   <!-- 左右分割：行動選択画面（基本はタッチ／ボタンで視線入力に即時切替） -->
   <div id="choice-screen" class="choice-screen hidden">
     <div class="choice-top-bar">
-      <div id="choice-player-badge" class="dice-screen-player-badge">赤カメの手番</div>
       <div id="choice-status-info" class="choice-status-info">1個目のサイコロを振ります</div>
       <div class="mode-controls">
         <span id="choice-mode-badge" class="mode-badge mode-badge-touch">👆 タッチ操作</span>
@@ -34,6 +33,11 @@
         </button>
         <button type="button" class="btn-peek-board" onclick="hideChoiceScreenTemporarily()">👀 盤面に戻る</button>
       </div>
+    </div>
+
+    <!-- 大きく目立つ「指示役」表示バナー -->
+    <div class="choice-role-banner-wrap">
+      <div id="choice-role-banner" class="choice-role-banner">指示役は赤カメ（プレイヤー1）です</div>
     </div>
 
     <div class="choice-split-container">
@@ -66,7 +70,7 @@
   <!-- 全画面ダイスロール画面（基本はタッチ／ボタンで視線入力に即時切替＋2秒やり直し） -->
   <div id="dice-screen" class="dice-screen hidden">
     <div class="dice-top-bar" onclick="event.stopPropagation()">
-      <div id="dice-screen-header" class="dice-screen-player-badge">赤カメの手番</div>
+      <div id="dice-moving-badge" class="dice-moving-info">移動するカメ: 赤カメ（プレイヤー1）</div>
       <div class="mode-controls">
         <span id="dice-mode-badge" class="mode-badge mode-badge-touch">👆 タッチ操作</span>
         <button type="button" id="btn-dice-gaze-toggle" class="btn-mode-toggle" onclick="toggleGazeInputMode(event)">
@@ -77,6 +81,7 @@
 
     <div id="dice-gaze-zone" class="dice-gaze-zone">
       <div class="dice-screen-content">
+        <div id="dice-roller-banner" class="dice-roller-banner">サイコロ振るのは赤カメ（プレイヤー1）です</div>
         <div id="dice-screen-title" class="dice-screen-title">画面をタッチしてサイコロを振ろう！</div>
         
         <div class="dice-stage">
@@ -239,6 +244,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>

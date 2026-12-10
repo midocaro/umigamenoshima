@@ -833,9 +833,9 @@ function openChoiceScreen() {
   const sum = currentTurnDices.reduce((a, b) => a + b, 0);
   const steps = sum * count;
 
-  const badge = document.getElementById('choice-player-badge');
-  badge.innerText = `指示: ${getFullDisplayName(decisionMaker)}`;
-  badge.style.backgroundColor = decisionMaker.color;
+  const roleBanner = document.getElementById('choice-role-banner');
+  roleBanner.innerText = `指示役は${getFullDisplayName(decisionMaker)}です`;
+  roleBanner.style.backgroundColor = decisionMaker.color;
 
   const statusInfo = document.getElementById('choice-status-info');
   const leftPane = document.getElementById('choice-left');
@@ -897,13 +897,19 @@ function openDiceScreen() {
   const decisionMaker = getDecisionMaker(activePlayer.id);
 
   const screen = document.getElementById('dice-screen');
-  const badge = document.getElementById('dice-screen-header');
+  const movingBadge = document.getElementById('dice-moving-badge');
+  const rollerBanner = document.getElementById('dice-roller-banner');
   const res = document.getElementById('dice-screen-result');
   const bigDice = document.getElementById('big-dice');
   const redoArea = document.getElementById('dice-redo-area');
 
-  badge.innerText = `指示: ${getFullDisplayName(decisionMaker)}`;
-  badge.style.backgroundColor = decisionMaker.color;
+  if (movingBadge) {
+    movingBadge.innerText = `移動するカメ: ${getFullDisplayName(activePlayer)}`;
+  }
+  if (rollerBanner) {
+    rollerBanner.innerText = `サイコロ振るのは${getFullDisplayName(decisionMaker)}です`;
+    rollerBanner.style.backgroundColor = decisionMaker.color;
+  }
 
   res.classList.add('hidden');
   redoArea.classList.add('hidden');
