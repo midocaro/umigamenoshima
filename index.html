@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 
@@ -115,6 +115,7 @@
     <div class="header-left">
       <h1 class="game-title">🐢 ウミガメの島</h1>
       <span id="deck-count-badge" class="badge">残り卵カード: 18枚</span>
+      <span id="sync-status-badge" class="sync-badge" onclick="showSyncInfoAlert()" title="現在の同期状態">📱 1台モード</span>
     </div>
     <div class="header-right">
       <button id="btn-camera-toggle" class="btn-sub" onclick="toggleCameraStandby()" title="内蔵カメラを裏で待機起動しておきます（ラグなしで視線入力に切替可能）">
@@ -130,31 +131,69 @@
   <!-- プレイヤー参加・設定モーダル -->
   <div id="setup-modal" class="modal-overlay">
     <div class="modal-card">
-      <h2>プレイヤー設定</h2>
-      <p>遊ぶ人数（2〜10名）を選択してください：</p>
-      <div class="player-count-selector">
-        <button type="button" class="btn-num" onclick="setPlayerCount(2)">2人</button>
-        <button type="button" class="btn-num" onclick="setPlayerCount(3)">3人</button>
-        <button type="button" class="btn-num" onclick="setPlayerCount(4)">4人</button>
-        <button type="button" class="btn-num" onclick="setPlayerCount(5)">5人</button>
-        <button type="button" class="btn-num" onclick="setPlayerCount(6)">6人</button>
-        <button type="button" class="btn-num" onclick="setPlayerCount(7)">7人</button>
-        <button type="button" class="btn-num" onclick="setPlayerCount(8)">8人</button>
-        <button type="button" class="btn-num" onclick="setPlayerCount(9)">9人</button>
-        <button type="button" class="btn-num active" onclick="setPlayerCount(10)">10人</button>
+      <h2>プレイヤー・同期設定</h2>
+
+      <!-- 2台リアルタイム同期設定 -->
+      <div class="sync-setup-box">
+        <div class="sync-mode-tabs">
+          <button type="button" id="tab-sync-solo" class="btn-sync-tab active" onclick="setSyncModeUI('solo')">📱 1台で遊ぶ</button>
+          <button type="button" id="tab-sync-host" class="btn-sync-tab" onclick="setSyncModeUI('host')">📡 ルーム作成</button>
+          <button type="button" id="tab-sync-join" class="btn-sync-tab" onclick="setSyncModeUI('join')">🔗 ルーム参加</button>
+        </div>
+
+        <div id="sync-panel-solo" class="sync-panel">
+          <div class="sync-panel-desc">この端末だけで遊びます（インターネット通信なし）。</div>
+        </div>
+
+        <div id="sync-panel-host" class="sync-panel hidden">
+          <div class="sync-panel-desc">1台目（大画面用など）：下の4桁番号を2台目で入力すると、同じ画面がリアルタイム連動します。</div>
+          <div class="room-code-row">
+            <span class="room-code-label">ルーム番号：</span>
+            <input type="text" id="host-room-code" class="room-code-input" maxlength="6" placeholder="1234">
+            <button type="button" class="btn-regen-code" onclick="regenerateRoomCode()">🔄 番号変更</button>
+          </div>
+        </div>
+
+        <div id="sync-panel-join" class="sync-panel hidden">
+          <div class="sync-panel-desc">2台目（操作用iPad/PCなど）：1台目に表示されているルーム番号を入力して参加します。</div>
+          <div class="room-code-row">
+            <span class="room-code-label">ルーム番号：</span>
+            <input type="text" id="join-room-code" class="room-code-input" maxlength="6" placeholder="番号入力">
+          </div>
+          <button type="button" id="btn-join-room" class="btn-join-room" onclick="joinExistingRoom()">🔗 このルームに参加する！</button>
+          <div id="join-status-msg" class="sync-status-msg hidden"></div>
+        </div>
       </div>
+
+      <!-- カメラ・視線設定（各端末ごとの設定） -->
       <div class="gaze-setting-row">
         <label class="gaze-checkbox-label">
-          <input type="checkbox" id="chk-camera-standby" checked>
-          <span>📷 内蔵カメラを待機起動しておく（待ち時間ゼロで視線切替）</span>
+          <input type="checkbox" id="chk-camera-standby">
+          <span>📷 この端末でカメラ視線入力を使う（待機起動）</span>
         </label>
         <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-gaze-gauge" checked onchange="setGazeGaugeVisible(this.checked)">
           <span>👁️ 視線入力の2秒ゲージを表示する</span>
         </label>
       </div>
-      <div id="player-names-container"></div>
-      <button id="btn-start-game" class="btn-primary-large" onclick="startGame()">ゲーム開始！</button>
+
+      <!-- プレイヤー人数・名前設定（1台モード＆ルーム作成時に表示） -->
+      <div id="host-player-settings">
+        <p style="margin-bottom:6px; font-size:0.9rem; font-weight:700;">遊ぶ人数（2〜10名）を選択してください：</p>
+        <div class="player-count-selector" style="margin-bottom:10px;">
+          <button type="button" class="btn-num" onclick="setPlayerCount(2)">2人</button>
+          <button type="button" class="btn-num" onclick="setPlayerCount(3)">3人</button>
+          <button type="button" class="btn-num" onclick="setPlayerCount(4)">4人</button>
+          <button type="button" class="btn-num" onclick="setPlayerCount(5)">5人</button>
+          <button type="button" class="btn-num" onclick="setPlayerCount(6)">6人</button>
+          <button type="button" class="btn-num" onclick="setPlayerCount(7)">7人</button>
+          <button type="button" class="btn-num" onclick="setPlayerCount(8)">8人</button>
+          <button type="button" class="btn-num" onclick="setPlayerCount(9)">9人</button>
+          <button type="button" class="btn-num active" onclick="setPlayerCount(10)">10人</button>
+        </div>
+        <div id="player-names-container" style="margin-bottom:12px;"></div>
+        <button id="btn-start-game" class="btn-primary-large" style="width:100%;" onclick="startGame()">ゲーム開始！</button>
+      </div>
     </div>
   </div>
 
@@ -244,6 +283,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=9"></script>
+  <script src="script.js?v=10"></script>
 </body>
 </html>

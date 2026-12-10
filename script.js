@@ -1,9 +1,19 @@
 /* =========================================================
- * 1. 定数・初期設定
+ * 1. 定数・初期設定 ＆ Firebase設定
  * ========================================================= */
 const BOARD_SIZE = 21; // 0番: 産卵場、1〜20番: 島周回マス
 const GAZE_DURATION_MS = 2000; // 視線決定時間（2秒）
 const REDO_DURATION_MS = 2000; // 振り直し猶予時間（2秒）
+
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC32nLj-aZCONCYq9Rlz7HoQB-o4pvVyko",
+  authDomain: "umigame-island.firebaseapp.com",
+  databaseURL: "https://umigame-island-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "umigame-island",
+  storageBucket: "umigame-island.firebasestorage.app",
+  messagingSenderId: "465281217824",
+  appId: "1:465281217824:web:1f35424b1727ccd56e1345"
+};
 
 const PLAYER_COLORS = [
   { label: '赤カメ', hex: '#ef4444' },
@@ -38,6 +48,9 @@ let eggDeck = [];
 let currentEggCard = null;
 let activePlayerIndex = 0;
 let currentTurnDices = [];
+let projectedTargetPos = null;
+let logHistory = [];
+
 let audioCtx = null;
 let isMoving = false;
 let isDiceRolling = false; // ダイスロールアニメーション進行中フラグ
@@ -46,11 +59,21 @@ let pendingRollData = null; // 確定前のダイス結果
 let redoIntervalId = null;
 let redoTimeoutId = null;
 
-// 内蔵カメラ待機 ＆ 視線判定ON/OFF状態（完全に分離）
+// Firebase 2台同期状態
+const MY_CLIENT_ID = 'client_' + Math.random().toString(36).substring(2, 10);
+let setupSyncMode = 'solo'; // 'solo' | 'host' | 'join'
+let syncEnabled = false;
+let currentRoomCode = '';
+let fbDb = null;
+let fbFns = null;
+let roomUnsubscribe = null;
+let processedEventIds = new Set();
+
+// 内蔵カメラ待機 ＆ 視線判定ON/OFF状態（各端末ローカル）
 let showGazeGauge = true;
-let cameraStandby = false; // カメラとAIが裏で起動・待機中か
+let cameraStandby = false;
 let cameraLoading = false;
-let gazeInputActive = false; // 現在、選択画面・ダイス画面で視線判定がONか（基本はfalse=タッチ）
+let gazeInputActive = false;
 let faceLandmarker = null;
 let videoStream = null;
 let cameraLoopRafId = null;
@@ -64,7 +87,329 @@ let gazeRafId = null;
 let gazeCooldownUntil = 0;
 
 /* =========================================================
- * 3. 画面自動フィット（iPad横向き・PCレスポンシブ）
+ * 3. Firebase Realtime Database 初期化 ＆ 同期制御
+ * ========================================================= */
+async function ensureFirebase() {
+  if (fbDb && fbFns) return true;
+  try {
+    const appMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js');
+    const dbMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js');
+    const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
+    fbDb = dbMod.getDatabase(app);
+    fbFns = {
+      ref: dbMod.ref,
+      set: dbMod.set,
+      get: dbMod.get,
+      update: dbMod.update,
+      onValue: dbMod.onValue,
+      off: dbMod.off
+    };
+    return true;
+  } catch (err) {
+    console.error('Firebase load error:', err);
+    alert('Firebaseへの接続準備に失敗しました。インターネット接続を確認してください。\n(' + err.message + ')');
+    return false;
+  }
+}
+
+function generateFourDigitCode() {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+function regenerateRoomCode() {
+  const inp = document.getElementById('host-room-code');
+  if (inp) inp.value = generateFourDigitCode();
+}
+
+function setSyncModeUI(mode) {
+  setupSyncMode = mode;
+  ['solo', 'host', 'join'].forEach(m => {
+    document.getElementById(`tab-sync-${m}`)?.classList.toggle('active', m === mode);
+    document.getElementById(`sync-panel-${m}`)?.classList.toggle('hidden', m !== mode);
+  });
+
+  const playerSettings = document.getElementById('host-player-settings');
+  if (playerSettings) {
+    playerSettings.classList.toggle('hidden', mode === 'join');
+  }
+}
+
+function updateSyncStatusBadge() {
+  const badge = document.getElementById('sync-status-badge');
+  if (!badge) return;
+  if (syncEnabled && currentRoomCode) {
+    badge.innerText = `🟢 同期中: ${currentRoomCode}`;
+    badge.classList.add('is-online');
+  } else {
+    badge.innerText = '📱 1台モード';
+    badge.classList.remove('is-online');
+  }
+}
+
+function showSyncInfoAlert() {
+  if (syncEnabled && currentRoomCode) {
+    alert(`【2台リアルタイム同期中】\nルーム番号: ${currentRoomCode}\n\nもう1台の端末で「ルーム参加」を選び、番号「${currentRoomCode}」を入力すると同じ画面が連動します。`);
+  } else {
+    alert('現在は「1台モード（オフライン）」で動作中です。\n2台で同期したい場合は「リセット」から「ルーム作成」または「ルーム参加」を選んでください。');
+  }
+}
+
+function detachRoomListener() {
+  if (roomUnsubscribe) {
+    try {
+      roomUnsubscribe();
+    } catch (e) {}
+    roomUnsubscribe = null;
+  }
+}
+
+function subscribeToRoom(roomCode) {
+  detachRoomListener();
+  if (!fbDb || !fbFns) return;
+
+  const roomRef = fbFns.ref(fbDb, `rooms/${roomCode}`);
+  roomUnsubscribe = fbFns.onValue(roomRef, (snapshot) => {
+    const val = snapshot.val();
+    if (!val || !val.event) return;
+
+    const ev = val.event;
+    if (!ev.id || processedEventIds.has(ev.id)) return;
+    processedEventIds.add(ev.id);
+
+    // メモリ肥大化防止
+    if (processedEventIds.size > 100) {
+      const first = processedEventIds.values().next().value;
+      processedEventIds.delete(first);
+    }
+
+    processGameEvent(ev, val.snapshot || null);
+  });
+}
+
+function buildCurrentSnapshot(screenName) {
+  return {
+    players: JSON.parse(JSON.stringify(players)),
+    board: JSON.parse(JSON.stringify(board)),
+    eggDeck: [...eggDeck],
+    currentEggCard: currentEggCard,
+    activePlayerIndex: activePlayerIndex,
+    currentTurnDices: [...currentTurnDices],
+    projectedTargetPos: projectedTargetPos,
+    screen: screenName || 'board',
+    logs: [...logHistory].slice(0, 30),
+    updatedAt: Date.now()
+  };
+}
+
+async function dispatchGameEvent(type, payload = {}, snapshotOverride = null) {
+  const ev = {
+    id: `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+    senderId: MY_CLIENT_ID,
+    type,
+    payload,
+    timestamp: Date.now()
+  };
+
+  if (!syncEnabled || !currentRoomCode || !fbDb || !fbFns) {
+    processedEventIds.add(ev.id);
+    processGameEvent(ev, snapshotOverride);
+    return;
+  }
+
+  try {
+    const updates = {};
+    updates[`rooms/${currentRoomCode}/event`] = ev;
+    if (snapshotOverride) {
+      updates[`rooms/${currentRoomCode}/snapshot`] = snapshotOverride;
+    }
+    await fbFns.update(fbFns.ref(fbDb), updates);
+  } catch (err) {
+    console.error('Firebase sync error:', err);
+  }
+}
+
+async function joinExistingRoom() {
+  const codeInput = document.getElementById('join-room-code');
+  const msgEl = document.getElementById('join-status-msg');
+  const btn = document.getElementById('btn-join-room');
+
+  const code = (codeInput?.value || '').trim();
+  if (!code) {
+    msgEl.innerText = 'ルーム番号を入力してください';
+    msgEl.classList.add('is-error');
+    msgEl.classList.remove('hidden');
+    return;
+  }
+
+  btn.disabled = true;
+  msgEl.innerText = '接続中...';
+  msgEl.classList.remove('is-error');
+  msgEl.classList.remove('hidden');
+
+  const ok = await ensureFirebase();
+  if (!ok) {
+    btn.disabled = false;
+    msgEl.classList.add('hidden');
+    return;
+  }
+
+  try {
+    const snap = await fbFns.get(fbFns.ref(fbDb, `rooms/${code}`));
+    if (!snap.exists() || !snap.val().snapshot) {
+      msgEl.innerText = `ルーム「${code}」が見つかりません。1台目で先にゲーム開始してください。`;
+      msgEl.classList.add('is-error');
+      btn.disabled = false;
+      return;
+    }
+
+    initAudio();
+    const roomData = snap.val();
+    if (roomData.event && roomData.event.id) {
+      processedEventIds.add(roomData.event.id);
+    }
+
+    syncEnabled = true;
+    currentRoomCode = code;
+    updateSyncStatusBadge();
+    subscribeToRoom(code);
+
+    // 現在のスナップショットから画面・盤面を完全復元
+    restoreFromSnapshot(roomData.snapshot);
+
+    const wantStandby = document.getElementById('chk-camera-standby')?.checked;
+    if (wantStandby && !cameraStandby) {
+      startCameraStandby();
+    }
+
+    msgEl.classList.add('hidden');
+    btn.disabled = false;
+  } catch (err) {
+    console.error('Join room error:', err);
+    msgEl.innerText = '参加に失敗しました: ' + err.message;
+    msgEl.classList.add('is-error');
+    btn.disabled = false;
+  }
+}
+
+function restoreFromSnapshot(snap) {
+  if (!snap) return;
+  clearRedoTimers();
+  setGazeInputActive(false);
+
+  players = snap.players || [];
+  // Firebaseは空配列を保存しないため、21マス分の配列を確実に再構築する
+  const rawBoard = snap.board || {};
+  board = Array.from({ length: BOARD_SIZE }, (_, idx) => {
+    const cellArr = rawBoard[idx];
+    return Array.isArray(cellArr) ? [...cellArr] : [];
+  });
+
+  eggDeck = Array.isArray(snap.eggDeck) ? [...snap.eggDeck] : [];
+  currentEggCard = snap.currentEggCard !== undefined ? snap.currentEggCard : null;
+  activePlayerIndex = snap.activePlayerIndex || 0;
+  currentTurnDices = Array.isArray(snap.currentTurnDices) ? [...snap.currentTurnDices] : [];
+  projectedTargetPos = snap.projectedTargetPos !== undefined ? snap.projectedTargetPos : null;
+  logHistory = Array.isArray(snap.logs) ? [...snap.logs] : [];
+
+  isMoving = false;
+  isDiceRolling = false;
+  isAwaitingRedo = false;
+  pendingRollData = null;
+
+  // ヘッダー・カード表示更新
+  if (currentEggCard !== null) {
+    document.getElementById('current-egg-card').innerText = currentEggCard;
+    document.getElementById('deck-count-badge').innerText = `残り卵カード: ${eggDeck.length}枚`;
+  } else {
+    document.getElementById('current-egg-card').innerText = '-';
+    document.getElementById('deck-count-badge').innerText = '残り卵カード: なし';
+  }
+
+  // ダイス表示復元
+  for (let i = 1; i <= 3; i++) {
+    const d = document.getElementById(`dice-${i}`);
+    d.classList.remove('burst-dice');
+    if (i <= currentTurnDices.length) {
+      d.innerText = currentTurnDices[i - 1];
+      d.classList.remove('hidden');
+    } else {
+      d.innerText = '-';
+      if (i > 1) d.classList.add('hidden');
+    }
+  }
+  const sum = currentTurnDices.reduce((a, b) => a + b, 0);
+  const count = currentTurnDices.length;
+  document.getElementById('dice-calc-formula').innerText = `合計: ${sum} × ${count}個 = ${sum * count}マス`;
+
+  // ログ復元
+  renderLogsFromHistory();
+
+  // モーダル切り替え
+  document.getElementById('setup-modal').classList.add('hidden');
+  document.getElementById('result-modal').classList.add('hidden');
+  document.getElementById('dice-screen').classList.add('hidden');
+  document.getElementById('choice-screen').classList.add('hidden');
+
+  renderBoard();
+  updateUI();
+  highlightTargetCell(projectedTargetPos);
+  autoFitZoom();
+
+  if (snap.screen === 'choice') {
+    openChoiceScreenLocal();
+  } else if (snap.screen === 'dice') {
+    openDiceScreenLocal();
+  } else if (snap.screen === 'result') {
+    finishGameLocal();
+  }
+}
+
+function processGameEvent(ev, snapshot) {
+  const { type, payload, senderId } = ev;
+
+  switch (type) {
+    case 'START_GAME':
+      if (snapshot) {
+        restoreFromSnapshot(snapshot);
+      }
+      break;
+
+    case 'OPEN_CHOICE':
+      openChoiceScreenLocal();
+      break;
+
+    case 'HIDE_CHOICE':
+      hideChoiceScreenTemporarilyLocal();
+      break;
+
+    case 'OPEN_DICE':
+      openDiceScreenLocal();
+      break;
+
+    case 'ROLL_DICE':
+      triggerDiceRollLocal(payload.rollVal, senderId === MY_CLIENT_ID);
+      break;
+
+    case 'REDO_DICE':
+      handleDiceRedoLocal();
+      break;
+
+    case 'CONFIRM_ROLL':
+      confirmPendingRollLocal(payload);
+      break;
+
+    case 'MOVE_STEPS':
+      executeStepMovementLocal(payload.movingPlayerId, payload.steps);
+      break;
+
+    case 'RESET_GAME':
+      resetGameLocal();
+      break;
+  }
+}
+
+/* =========================================================
+ * 4. 画面自動フィット（iPad横向き・PCレスポンシブ）
  * ========================================================= */
 function autoFitZoom() {
   const zoomContainer = document.getElementById('zoom-container');
@@ -96,7 +441,7 @@ function autoFitZoom() {
 window.addEventListener('resize', autoFitZoom);
 
 /* =========================================================
- * 4. Web Audio API (効果音の合成)
+ * 5. Web Audio API (効果音の合成)
  * ========================================================= */
 function initAudio() {
   if (!audioCtx) {
@@ -177,7 +522,7 @@ function soundVictory() {
 }
 
 /* =========================================================
- * 5. 内蔵カメラ待機（ラグなし） ＆ 視線判定ON/OFF切替
+ * 6. 内蔵カメラ待機（ラグなし） ＆ 視線判定ON/OFF切替
  * ========================================================= */
 async function toggleCameraStandby() {
   if (cameraLoading) return;
@@ -294,7 +639,6 @@ function updateCameraButtonUI(state) {
   }
 }
 
-// 選択画面／ダイス画面上のボタンから呼ばれる即時切替
 async function toggleGazeInputMode(event) {
   if (event) event.stopPropagation();
 
@@ -335,7 +679,6 @@ function setGazeInputActive(active) {
     camDot.style.left = '50%';
   }
 
-  // モードバッジ・切替ボタンの見た目を同期更新
   const badges = [
     document.getElementById('choice-mode-badge'),
     document.getElementById('dice-mode-badge')
@@ -361,7 +704,6 @@ function setGazeInputActive(active) {
     btn.classList.toggle('is-gaze-on', gazeInputActive);
   });
 
-  // 各画面の案内テキストを更新
   updateChoiceScreenSubtexts();
   updateDiceScreenInstructionText();
 }
@@ -404,7 +746,6 @@ function updateDiceScreenInstructionText() {
 function cameraDetectionLoop() {
   if (!cameraStandby) return;
 
-  // 視線判定OFFのあいだはAI推論をスキップして軽量待機（切り替え時ラグ0ms）
   if (!gazeInputActive) {
     cameraLoopRafId = requestAnimationFrame(cameraDetectionLoop);
     return;
@@ -428,15 +769,13 @@ function cameraDetectionLoop() {
       if (result && result.faceLandmarks && result.faceLandmarks.length > 0) {
         const lm = result.faceLandmarks[0];
 
-        // 顔の左右の向き (Yaw)
         const leftCheekX = lm[234].x;
         const rightCheekX = lm[454].x;
         const faceWidth = Math.max(0.05, Math.abs(rightCheekX - leftCheekX));
         const faceCenterX = (leftCheekX + rightCheekX) / 2;
         const noseOffset = (lm[1].x - faceCenterX) / faceWidth;
-        const headScore = -noseOffset * 2.2; // 左: 負, 右: 正
+        const headScore = -noseOffset * 2.2;
 
-        // 瞳の左右視線 (Blendshapes)
         let eyeScore = 0;
         let eyesClosed = false;
         if (result.faceBlendshapes && result.faceBlendshapes.length > 0) {
@@ -447,7 +786,7 @@ function cameraDetectionLoop() {
           }
           const lookLeft = ((map.eyeLookOutLeft || 0) + (map.eyeLookInRight || 0)) / 2;
           const lookRight = ((map.eyeLookOutRight || 0) + (map.eyeLookInLeft || 0)) / 2;
-          eyeScore = (lookRight - lookLeft) * 1.8; // 左: 負, 右: 正
+          eyeScore = (lookRight - lookLeft) * 1.8;
 
           const blinkAvg = ((map.eyeBlinkLeft || 0) + (map.eyeBlinkRight || 0)) / 2;
           eyesClosed = blinkAvg > 0.72;
@@ -528,7 +867,7 @@ function handleCameraGazeState(faceDetected, direction, eyesClosed) {
 }
 
 /* =========================================================
- * 6. 視線2秒注視ゲージ＆表示切替
+ * 7. 視線2秒注視ゲージ＆表示切替
  * ========================================================= */
 function initGazeSettings() {
   try {
@@ -645,7 +984,6 @@ function setupTouchListeners() {
   const choiceRight = document.getElementById('choice-right');
   const diceGazeZone = document.getElementById('dice-gaze-zone');
 
-  // マウスホバーによる誤反応を完全に無くし、タッチ（クリック）のみで反応
   choiceLeft.addEventListener('click', () => {
     if (!choiceLeft.classList.contains('disabled')) {
       stopGazeTracking();
@@ -669,12 +1007,15 @@ function setupTouchListeners() {
 }
 
 /* =========================================================
- * 7. 初期化・設定フロー
+ * 8. 初期化・設定フロー
  * ========================================================= */
 window.addEventListener('DOMContentLoaded', () => {
   initGazeSettings();
   initBoardLayout();
   setPlayerCount(10);
+  regenerateRoomCode();
+  setSyncModeUI('solo');
+  updateSyncStatusBadge();
   setupTouchListeners();
   autoFitZoom();
 });
@@ -736,10 +1077,36 @@ function setPlayerCount(num) {
   }
 }
 
-function startGame() {
+async function startGame() {
   initAudio();
   clearRedoTimers();
   setGazeInputActive(false);
+
+  const startBtn = document.getElementById('btn-start-game');
+  startBtn.disabled = true;
+
+  if (setupSyncMode === 'host') {
+    const code = (document.getElementById('host-room-code')?.value || '').trim();
+    if (!code) {
+      alert('ルーム番号を入力してください。');
+      startBtn.disabled = false;
+      return;
+    }
+    const ok = await ensureFirebase();
+    if (!ok) {
+      startBtn.disabled = false;
+      return;
+    }
+    syncEnabled = true;
+    currentRoomCode = code;
+    updateSyncStatusBadge();
+    subscribeToRoom(code);
+  } else {
+    detachRoomListener();
+    syncEnabled = false;
+    currentRoomCode = '';
+    updateSyncStatusBadge();
+  }
 
   const count = document.querySelectorAll('.name-input-group').length;
   players = [];
@@ -764,26 +1131,21 @@ function startGame() {
 
   activePlayerIndex = 0;
   currentTurnDices = [];
+  projectedTargetPos = null;
+  logHistory = ['ゲームが開始されました！盤面を確認して「選択画面に進む」を押してください。'];
   isMoving = false;
   isDiceRolling = false;
   isAwaitingRedo = false;
   pendingRollData = null;
-
-  clearTargetHighlight();
-  document.getElementById('setup-modal').classList.add('hidden');
-  document.getElementById('result-modal').classList.add('hidden');
-  document.getElementById('dice-screen').classList.add('hidden');
-  document.getElementById('choice-screen').classList.add('hidden');
 
   const wantStandby = document.getElementById('chk-camera-standby')?.checked;
   if (wantStandby && !cameraStandby) {
     startCameraStandby();
   }
 
-  addLog('ゲームが開始されました！盤面を確認して「選択画面に進む」を押してください。');
-  renderBoard();
-  updateUI();
-  autoFitZoom();
+  const snap = buildCurrentSnapshot('board');
+  await dispatchGameEvent('START_GAME', {}, snap);
+  startBtn.disabled = false;
 }
 
 function drawNextEggCard() {
@@ -799,9 +1161,10 @@ function drawNextEggCard() {
 }
 
 /* =========================================================
- * 8. 行き先ハイライト（点滅）管理
+ * 9. 行き先ハイライト（点滅）管理
  * ========================================================= */
 function clearTargetHighlight() {
+  projectedTargetPos = null;
   document.querySelectorAll('.cell.target-pulse').forEach(c => {
     c.classList.remove('target-pulse');
   });
@@ -810,6 +1173,7 @@ function clearTargetHighlight() {
 function highlightTargetCell(targetPos) {
   clearTargetHighlight();
   if (targetPos !== null && targetPos !== undefined) {
+    projectedTargetPos = targetPos;
     const targetCell = document.getElementById(`cell-${targetPos}`);
     if (targetCell) {
       targetCell.classList.add('target-pulse');
@@ -818,7 +1182,7 @@ function highlightTargetCell(targetPos) {
 }
 
 /* =========================================================
- * 9. 左右分割：行動選択画面（基本はタッチ／ボタンで視線ON）
+ * 10. 左右分割：行動選択画面（同期対応）
  * ========================================================= */
 function makeTurtleScreenBackground(hex) {
   const clean = (hex || '#0f172a').replace('#', '');
@@ -835,7 +1199,12 @@ function openChoiceScreen() {
   if (players.length === 0 || isMoving || isDiceRolling || isAwaitingRedo) return;
   if (!document.getElementById('result-modal').classList.contains('hidden')) return;
 
-  // 開いた直後は必ず「タッチモード」から開始
+  const snap = buildCurrentSnapshot('choice');
+  dispatchGameEvent('OPEN_CHOICE', {}, snap);
+}
+
+function openChoiceScreenLocal() {
+  if (players.length === 0) return;
   setGazeInputActive(false);
 
   const activePlayer = players[activePlayerIndex];
@@ -874,36 +1243,43 @@ function openChoiceScreen() {
   }
 
   updateChoiceScreenSubtexts();
+  document.getElementById('dice-screen').classList.add('hidden');
   document.getElementById('choice-screen').classList.remove('hidden');
 }
 
 function hideChoiceScreenTemporarily() {
+  const snap = buildCurrentSnapshot('board');
+  dispatchGameEvent('HIDE_CHOICE', {}, snap);
+}
+
+function hideChoiceScreenTemporarilyLocal() {
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
 }
 
 function selectChoiceRoll() {
   if (isMoving || isDiceRolling || currentTurnDices.length >= 3) return;
-  setGazeInputActive(false);
-  document.getElementById('choice-screen').classList.add('hidden');
   openDiceScreen();
 }
 
 function selectChoiceMove() {
   if (isMoving || isDiceRolling || currentTurnDices.length === 0) return;
-  setGazeInputActive(false);
-  document.getElementById('choice-screen').classList.add('hidden');
   handleStop();
 }
 
 /* =========================================================
- * 10. 全画面ダイスロール画面（基本はタッチ／ボタンで視線ON）
+ * 11. 全画面ダイスロール画面（同期＆2秒やり直し対応）
  * ========================================================= */
 function openDiceScreen() {
   initAudio();
   if (isMoving || isDiceRolling || isAwaitingRedo || currentTurnDices.length >= 3) return;
 
-  // 開いた直後は必ず「タッチモード」から開始（誤って勝手に振られない）
+  const snap = buildCurrentSnapshot('dice');
+  dispatchGameEvent('OPEN_DICE', {}, snap);
+}
+
+function openDiceScreenLocal() {
+  initAudio();
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
 
@@ -942,8 +1318,20 @@ function openDiceScreen() {
 
 function triggerDiceRoll() {
   if (isDiceRolling || isAwaitingRedo) return;
+  const rollVal = Math.floor(Math.random() * 6) + 1;
+  dispatchGameEvent('ROLL_DICE', { rollVal });
+}
+
+function triggerDiceRollLocal(rollVal, isInitiator) {
+  if (isDiceRolling || isAwaitingRedo) return;
   isDiceRolling = true;
   stopGazeTracking();
+
+  // 万一どちらかの端末でダイス画面が閉じていたら開く
+  if (document.getElementById('dice-screen').classList.contains('hidden')) {
+    openDiceScreenLocal();
+    isDiceRolling = true;
+  }
 
   soundDiceRoll();
 
@@ -957,10 +1345,8 @@ function triggerDiceRoll() {
   redoArea.classList.add('hidden');
   bigDice.classList.add('rolling-anim');
 
-  // 0.8秒のアニメーション後に結果表示＆2秒間の「やり直し」猶予
   setTimeout(() => {
     bigDice.classList.remove('rolling-anim');
-    const rollVal = Math.floor(Math.random() * 6) + 1;
     bigDice.innerText = rollVal;
 
     const tentativeDices = [...currentTurnDices, rollVal];
@@ -981,11 +1367,11 @@ function triggerDiceRoll() {
     msg.innerText = '間違いなら2秒以内に「やり直し」を押してください';
 
     isDiceRolling = false;
-    startRedoGracePeriod();
+    startRedoGracePeriod(isInitiator);
   }, 800);
 }
 
-function startRedoGracePeriod() {
+function startRedoGracePeriod(isInitiator) {
   isAwaitingRedo = true;
   const redoArea = document.getElementById('dice-redo-area');
   const timerBar = document.getElementById('redo-timer-bar');
@@ -999,9 +1385,14 @@ function startRedoGracePeriod() {
     timerBar.style.width = `${remainPct}%`;
   }, 40);
 
-  redoTimeoutId = setTimeout(() => {
-    confirmPendingRoll();
-  }, REDO_DURATION_MS);
+  // 振った端末が2秒後に確定イベントを送信（非同期モード時は常に自分が送信）
+  if (isInitiator || !syncEnabled) {
+    redoTimeoutId = setTimeout(() => {
+      if (pendingRollData) {
+        dispatchGameEvent('CONFIRM_ROLL', pendingRollData);
+      }
+    }, REDO_DURATION_MS);
+  }
 }
 
 function clearRedoTimers() {
@@ -1018,6 +1409,11 @@ function clearRedoTimers() {
 function handleDiceRedo(event) {
   if (event) event.stopPropagation();
   if (!isAwaitingRedo) return;
+  dispatchGameEvent('REDO_DICE', {});
+}
+
+function handleDiceRedoLocal() {
+  if (!isAwaitingRedo) return;
 
   clearRedoTimers();
   isAwaitingRedo = false;
@@ -1032,23 +1428,23 @@ function handleDiceRedo(event) {
   res.classList.add('hidden');
   bigDice.innerText = '🎲';
 
-  // やり直し時は一度タッチモードに戻すことで連続誤作動を防止
   setGazeInputActive(false);
   document.getElementById('dice-screen-message').innerText =
     'やり直し！タッチして振るか、「視線入力にする」を押してください';
 }
 
-function confirmPendingRoll() {
+function confirmPendingRollLocal(rollPayload) {
   clearRedoTimers();
   isAwaitingRedo = false;
   setGazeInputActive(false);
   document.getElementById('dice-redo-area').classList.add('hidden');
   document.getElementById('dice-screen').classList.add('hidden');
 
-  if (!pendingRollData) return;
-  const { rollVal, sum, count, targetSteps } = pendingRollData;
+  const dataToUse = rollPayload || pendingRollData;
   pendingRollData = null;
+  if (!dataToUse) return;
 
+  const { rollVal, sum, count, targetSteps } = dataToUse;
   currentTurnDices.push(rollVal);
   applyRollResultToBoard(rollVal, sum, count, targetSteps);
 }
@@ -1075,15 +1471,26 @@ function applyRollResultToBoard(lastRoll, sum, count, targetSteps) {
       document.getElementById('btn-go-choice').disabled = false;
       document.getElementById('turn-instruction').innerHTML =
         `行き先（<b>${projectedPos}番マス</b>）を確認して、「選択画面に進む」を押してください。`;
+      saveSnapshotIfSynced('board');
     } else {
       document.getElementById('btn-go-choice').disabled = true;
-      setTimeout(() => handleStop(), 800);
+      setTimeout(() => {
+        if (currentTurnDices.length === 3 && !isMoving) {
+          executeStepMovementLocal(activePlayerIndex, targetSteps);
+        }
+      }, 800);
     }
   }
 }
 
+function saveSnapshotIfSynced(screenName) {
+  if (!syncEnabled || !currentRoomCode || !fbDb || !fbFns) return;
+  const snap = buildCurrentSnapshot(screenName);
+  fbFns.set(fbFns.ref(fbDb, `rooms/${currentRoomCode}/snapshot`), snap).catch(() => {});
+}
+
 /* =========================================================
- * 11. ゲームロジック
+ * 12. ゲームロジック
  * ========================================================= */
 function findTurtleLocation(playerId) {
   for (let pos = 0; pos < BOARD_SIZE; pos++) {
@@ -1131,22 +1538,25 @@ function handleBurst(lastRoll, totalSum) {
 
 function handleStop() {
   if (isMoving) return;
-  setGazeInputActive(false);
-  document.getElementById('choice-screen').classList.add('hidden');
-
   const sum = currentTurnDices.reduce((a, b) => a + b, 0);
   const count = currentTurnDices.length;
   const steps = sum * count;
 
   if (steps > 0) {
-    executeStepMovement(activePlayerIndex, steps);
+    dispatchGameEvent('MOVE_STEPS', {
+      movingPlayerId: activePlayerIndex,
+      steps: steps
+    });
   } else {
     endTurn();
   }
 }
 
-async function executeStepMovement(movingPlayerId, totalSteps) {
+async function executeStepMovementLocal(movingPlayerId, totalSteps) {
+  if (isMoving) return;
   isMoving = true;
+  setGazeInputActive(false);
+  document.getElementById('choice-screen').classList.add('hidden');
   document.getElementById('btn-go-choice').disabled = true;
 
   const loc = findTurtleLocation(movingPlayerId);
@@ -1195,7 +1605,7 @@ function awardLapBonus(movingGroup) {
   if (eggDeck.length > 0) {
     drawNextEggCard();
   } else {
-    setTimeout(() => finishGame(), 1000);
+    setTimeout(() => finishGameLocal(), 1000);
   }
 }
 
@@ -1215,9 +1625,12 @@ function endTurn() {
   activePlayerIndex = (activePlayerIndex + 1) % players.length;
   renderBoard();
   updateUI();
+
+  const isFinished = !document.getElementById('result-modal').classList.contains('hidden');
+  saveSnapshotIfSynced(isFinished ? 'result' : 'board');
 }
 
-function finishGame() {
+function finishGameLocal() {
   clearRedoTimers();
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
@@ -1246,10 +1659,11 @@ function finishGame() {
   });
 
   document.getElementById('result-modal').classList.remove('hidden');
+  saveSnapshotIfSynced('result');
 }
 
 /* =========================================================
- * 12. 描画・UI更新
+ * 13. 描画・UI更新
  * ========================================================= */
 function renderBoard() {
   const activeMovingPlayer = players[activePlayerIndex];
@@ -1393,14 +1807,24 @@ function updateUI() {
 }
 
 function addLog(text) {
+  logHistory.unshift(text);
+  if (logHistory.length > 30) logHistory.length = 30;
+  renderLogsFromHistory();
+}
+
+function renderLogsFromHistory() {
   const logEl = document.getElementById('game-log');
-  const p = document.createElement('p');
-  p.innerHTML = text;
-  logEl.insertBefore(p, logEl.firstChild);
+  if (!logEl) return;
+  logEl.innerHTML = '';
+  logHistory.forEach(text => {
+    const p = document.createElement('p');
+    p.innerHTML = text;
+    logEl.appendChild(p);
+  });
 }
 
 /* =========================================================
- * 13. リセット処理
+ * 14. リセット処理
  * ========================================================= */
 function confirmReset() {
   if (confirm('ゲームを初期状態に戻しますか？')) {
@@ -1409,8 +1833,17 @@ function confirmReset() {
 }
 
 function resetGame() {
+  dispatchGameEvent('RESET_GAME', {});
+}
+
+function resetGameLocal() {
   clearRedoTimers();
   setGazeInputActive(false);
+  detachRoomListener();
+
+  syncEnabled = false;
+  currentRoomCode = '';
+  updateSyncStatusBadge();
 
   isMoving = false;
   isDiceRolling = false;
@@ -1422,6 +1855,7 @@ function resetGame() {
   currentEggCard = null;
   activePlayerIndex = 0;
   currentTurnDices = [];
+  logHistory = [];
 
   clearTargetHighlight();
 
