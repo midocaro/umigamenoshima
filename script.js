@@ -820,6 +820,17 @@ function highlightTargetCell(targetPos) {
 /* =========================================================
  * 9. 左右分割：行動選択画面（基本はタッチ／ボタンで視線ON）
  * ========================================================= */
+function makeTurtleScreenBackground(hex) {
+  const clean = (hex || '#0f172a').replace('#', '');
+  const r = parseInt(clean.substring(0, 2), 16) || 15;
+  const g = parseInt(clean.substring(2, 4), 16) || 23;
+  const b = parseInt(clean.substring(4, 6), 16) || 42;
+  const dr = Math.round(r * 0.68);
+  const dg = Math.round(g * 0.68);
+  const db = Math.round(b * 0.68);
+  return `linear-gradient(155deg, rgba(${r}, ${g}, ${b}, 0.90) 0%, rgba(${dr}, ${dg}, ${db}, 0.94) 100%)`;
+}
+
 function openChoiceScreen() {
   if (players.length === 0 || isMoving || isDiceRolling || isAwaitingRedo) return;
   if (!document.getElementById('result-modal').classList.contains('hidden')) return;
@@ -833,9 +844,12 @@ function openChoiceScreen() {
   const sum = currentTurnDices.reduce((a, b) => a + b, 0);
   const steps = sum * count;
 
+  const choiceScreenEl = document.getElementById('choice-screen');
+  if (choiceScreenEl) {
+    choiceScreenEl.style.background = makeTurtleScreenBackground(decisionMaker.color);
+  }
   const roleBanner = document.getElementById('choice-role-banner');
   roleBanner.innerText = `指示役は${getFullDisplayName(decisionMaker)}です`;
-  roleBanner.style.backgroundColor = decisionMaker.color;
 
   const statusInfo = document.getElementById('choice-status-info');
   const leftPane = document.getElementById('choice-left');
@@ -906,9 +920,11 @@ function openDiceScreen() {
   if (movingBadge) {
     movingBadge.innerText = `指示役: ${getFullDisplayName(decisionMaker)}`;
   }
+  if (screen) {
+    screen.style.background = makeTurtleScreenBackground(activePlayer.color);
+  }
   if (rollerBanner) {
     rollerBanner.innerText = `サイコロ振るのは${getFullDisplayName(activePlayer)}です`;
-    rollerBanner.style.backgroundColor = activePlayer.color;
   }
 
   res.classList.add('hidden');
