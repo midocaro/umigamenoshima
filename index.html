@@ -4,12 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 
   <!-- 背景固定レイヤー -->
   <div id="bg-layer"></div>
+
+  <!-- 自動正面合わせ中インジケーター（0.5秒間のみ表示） -->
+  <div id="gaze-calib-toast" class="gaze-calib-toast hidden">
+    🎯 まっすぐ見てね（自動で正面合わせ中…）
+  </div>
 
   <!-- 内蔵カメラ待機モニター（カメラ待機ON時に右下表示） -->
   <div id="camera-monitor" class="camera-monitor hidden">
@@ -200,7 +205,7 @@
       <div class="gaze-setting-row">
         <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-camera-standby">
-          <span>📷 この端末でカメラ視線入力を使う（眼鏡・顔向き対応）</span>
+          <span>📷 この端末でカメラ視線入力を待機起動（自動正面合わせ対応）</span>
         </label>
         <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-gaze-gauge" checked onchange="setGazeGaugeVisible(this.checked)">
@@ -317,6 +322,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=12"></script>
+  <script src="script.js?v=13"></script>
 </body>
 </html>
