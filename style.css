@@ -1719,3 +1719,189 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
     font-size: 1.15rem;
   }
 }
+
+
+/* =========================================================
+ * v12: 表示役割3分割 / 手動「やり直し・次へ」 / 連続タッチ防止 / 正面リセット
+ * ========================================================= */
+.display-role-select {
+  padding: 5px 10px;
+  border-radius: 9999px;
+  border: 1.5px solid #0284c7;
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.role-select-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.role-select-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.role-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.btn-role-tab {
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-role-tab small {
+  display: block;
+  font-size: 0.65rem;
+  font-weight: 600;
+  opacity: 0.85;
+  margin-top: 2px;
+}
+
+.btn-role-tab.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.3);
+}
+
+.board-fixed-notice {
+  background: #e0f2fe;
+  border: 1.5px solid #38bdf8;
+  color: #0369a1;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.mini-board-info {
+  background: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.dice-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-calibrate {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 2px solid #facc15;
+  background: rgba(15, 23, 42, 0.88);
+  color: #facc15;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s, background 0.15s;
+  white-space: nowrap;
+}
+.btn-calibrate:hover {
+  background: rgba(30, 41, 59, 0.95);
+  transform: scale(1.03);
+}
+
+/* サイコロ振った後の手動「やり直し」「次へ」エリア */
+.dice-post-controls {
+  position: fixed;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3100;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(15, 23, 42, 0.92);
+  padding: 14px 24px;
+  border-radius: 22px;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  animation: fadeIn 0.2s ease-out;
+  max-width: 95vw;
+}
+
+.btn-dice-next {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  padding: 14px 36px;
+  border-radius: 14px;
+  font-size: 1.35rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.5);
+  transition: transform 0.15s, filter 0.15s;
+  white-space: nowrap;
+}
+.btn-dice-next:hover {
+  transform: scale(1.04);
+  filter: brightness(1.1);
+}
+
+/* 連続タッチ防止ロック中の視覚フィードバック */
+.choice-pane.touch-locked {
+  opacity: 0.62 !important;
+  cursor: wait !important;
+}
+
+.choice-pane.touch-locked .choice-sub {
+  background: rgba(250, 204, 21, 0.92);
+  color: #0f172a;
+}
+
+.dice-gaze-zone.touch-locked {
+  cursor: wait !important;
+}
+
+.dice-gaze-zone.touch-locked .dice-screen-message {
+  background: rgba(250, 204, 21, 0.92);
+  color: #0f172a;
+}
+
+@media (max-height: 760px) {
+  .dice-post-controls {
+    bottom: 14px;
+    padding: 10px 18px;
+    gap: 12px;
+  }
+  .btn-dice-next {
+    padding: 10px 26px;
+    font-size: 1.15rem;
+  }
+  .mini-board-info {
+    font-size: 0.74rem;
+    padding: 4px 9px;
+  }
+}

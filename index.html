@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -26,12 +26,16 @@
   <div id="choice-screen" class="choice-screen hidden">
     <div class="choice-top-bar">
       <div id="choice-status-info" class="choice-status-info">1個目のサイコロを振ります</div>
+      <div id="choice-mini-board-info" class="mini-board-info">現在: 0番マス ｜ トップ: -</div>
       <div class="mode-controls">
         <span id="choice-mode-badge" class="mode-badge mode-badge-touch">👆 タッチ操作</span>
         <button type="button" id="btn-choice-gaze-toggle" class="btn-mode-toggle" onclick="toggleGazeInputMode(event)">
           👁️ 視線入力にする
         </button>
-        <button type="button" class="btn-peek-board" onclick="hideChoiceScreenTemporarily()">👀 盤面に戻る</button>
+        <button type="button" id="btn-choice-calibrate" class="btn-calibrate hidden" onclick="calibrateGazeCenter(event)" title="今の顔の向きを正面（中心）にリセットします">
+          🎯 正面リセット
+        </button>
+        <button type="button" id="btn-choice-peek-board" class="btn-peek-board" onclick="hideChoiceScreenTemporarily()">👀 盤面に戻る</button>
       </div>
     </div>
 
@@ -67,14 +71,20 @@
     </div>
   </div>
 
-  <!-- 全画面ダイスロール画面（基本はタッチ／ボタンで視線入力に即時切替＋2秒やり直し） -->
+  <!-- 全画面ダイスロール画面（基本はタッチ／ボタンで視線入力に即時切替＋手動「やり直し／次へ」） -->
   <div id="dice-screen" class="dice-screen hidden">
     <div class="dice-top-bar" onclick="event.stopPropagation()">
-      <div id="dice-moving-badge" class="dice-moving-info">指示役: 赤カメ（プレイヤー1）</div>
+      <div class="dice-top-left">
+        <div id="dice-moving-badge" class="dice-moving-info">指示役: 赤カメ（プレイヤー1）</div>
+        <div id="dice-mini-board-info" class="mini-board-info">現在: 0番マス ｜ トップ: -</div>
+      </div>
       <div class="mode-controls">
         <span id="dice-mode-badge" class="mode-badge mode-badge-touch">👆 タッチ操作</span>
         <button type="button" id="btn-dice-gaze-toggle" class="btn-mode-toggle" onclick="toggleGazeInputMode(event)">
           👁️ 視線入力にする
+        </button>
+        <button type="button" id="btn-dice-calibrate" class="btn-calibrate hidden" onclick="calibrateGazeCenter(event)" title="今の顔の向きを正面（中心）にリセットします">
+          🎯 正面リセット
         </button>
       </div>
     </div>
@@ -99,14 +109,14 @@
       </div>
     </div>
 
-    <!-- 振った直後の2秒間「やり直し」エリア -->
-    <div id="dice-redo-area" class="dice-redo-area hidden" onclick="event.stopPropagation()">
+    <!-- 振った直後の手動コントロール（「やり直し」「次へ」） -->
+    <div id="dice-redo-area" class="dice-post-controls hidden" onclick="event.stopPropagation()">
       <button type="button" id="btn-dice-redo" class="btn-dice-redo" onclick="handleDiceRedo(event)">
         🔄 やり直し（振り直す）
       </button>
-      <div class="redo-timer-wrap">
-        <div id="redo-timer-bar" class="redo-timer-bar"></div>
-      </div>
+      <button type="button" id="btn-dice-next" class="btn-dice-next" onclick="handleDiceNext(event)">
+        ▶ 次へ（確定する）
+      </button>
     </div>
   </div>
 
@@ -116,6 +126,11 @@
       <h1 class="game-title">🐢 ウミガメの島</h1>
       <span id="deck-count-badge" class="badge">残り卵カード: 18枚</span>
       <span id="sync-status-badge" class="sync-badge" onclick="showSyncInfoAlert()" title="現在の同期状態">📱 1台モード</span>
+      <select id="display-role-select" class="display-role-select" onchange="changeDisplayRole(this.value)" title="この端末の画面表示役割を切り替えます">
+        <option value="both">🖥️ 両画面（同期）</option>
+        <option value="board">🗺️ 盤面表示（固定）</option>
+        <option value="control">🎮 コントロール表示（固定）</option>
+      </select>
     </div>
     <div class="header-right">
       <button id="btn-camera-toggle" class="btn-sub" onclick="toggleCameraStandby()" title="内蔵カメラを裏で待機起動しておきます（ラグなしで視線入力に切替可能）">
@@ -146,7 +161,7 @@
         </div>
 
         <div id="sync-panel-host" class="sync-panel hidden">
-          <div class="sync-panel-desc">1台目（大画面用など）：下の4桁番号を2台目で入力すると、同じ画面がリアルタイム連動します。</div>
+          <div class="sync-panel-desc">1台目（大画面用など）：下の4桁番号を2台目で入力すると、リアルタイム連動します。</div>
           <div class="room-code-row">
             <span class="room-code-label">ルーム番号：</span>
             <input type="text" id="host-room-code" class="room-code-input" maxlength="6" placeholder="1234">
@@ -163,13 +178,29 @@
           <button type="button" id="btn-join-room" class="btn-join-room" onclick="joinExistingRoom()">🔗 このルームに参加する！</button>
           <div id="join-status-msg" class="sync-status-msg hidden"></div>
         </div>
+
+        <!-- この端末の表示役割（両画面 / 盤面固定 / コントロール固定） -->
+        <div class="role-select-box">
+          <div class="role-select-title">📺 この端末の表示画面：</div>
+          <div class="role-mode-tabs">
+            <button type="button" id="btn-role-both" class="btn-role-tab active" onclick="setDisplayRole('both')">
+              🖥️ 両画面<br><small>同期デバイスと連動</small>
+            </button>
+            <button type="button" id="btn-role-board" class="btn-role-tab" onclick="setDisplayRole('board')">
+              🗺️ 盤面表示<br><small>常に盤面を固定</small>
+            </button>
+            <button type="button" id="btn-role-control" class="btn-role-tab" onclick="setDisplayRole('control')">
+              🎮 コントロール表示<br><small>常に操作画面を固定</small>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- カメラ・視線設定（各端末ごとの設定） -->
       <div class="gaze-setting-row">
         <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-camera-standby">
-          <span>📷 この端末でカメラ視線入力を使う（待機起動）</span>
+          <span>📷 この端末でカメラ視線入力を使う（眼鏡・顔向き対応）</span>
         </label>
         <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-gaze-gauge" checked onchange="setGazeGaugeVisible(this.checked)">
@@ -252,10 +283,13 @@
           </div>
 
           <!-- 操作ボタン：クリックしてから選択画面へ移動 -->
-          <div class="action-buttons-single">
+          <div id="board-action-area" class="action-buttons-single">
             <button id="btn-go-choice" class="btn-go-choice" onclick="openChoiceScreen()">
               ▶ 選択画面に進む
             </button>
+          </div>
+          <div id="board-fixed-notice" class="board-fixed-notice hidden">
+            🗺️ 盤面表示モード中（操作端末から進めます）
           </div>
         </div>
 
@@ -283,6 +317,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=11"></script>
+  <script src="script.js?v=12"></script>
 </body>
 </html>

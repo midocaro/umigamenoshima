@@ -3,7 +3,7 @@
  * ========================================================= */
 const BOARD_SIZE = 21; // 0番: 産卵場、1〜20番: 島周回マス
 const GAZE_DURATION_MS = 2000; // 視線決定時間（2秒）
-const REDO_DURATION_MS = 2000; // 振り直し猶予時間（2秒）
+const TOUCH_COOLDOWN_MS = 1000; // 連続タッチ防止クールダウン（1.0秒）
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyC32nLj-aZCONCYq9Rlz7HoQB-o4pvVyko",
@@ -54,10 +54,16 @@ let logHistory = [];
 let audioCtx = null;
 let isMoving = false;
 let isDiceRolling = false; // ダイスロールアニメーション進行中フラグ
-let isAwaitingRedo = false; // 2秒間のやり直し待機中フラグ
+let isAwaitingPostRoll = false; // サイコロ後の「やり直し／次へ」待機中フラグ
 let pendingRollData = null; // 確定前のダイス結果
-let redoIntervalId = null;
-let redoTimeoutId = null;
+
+// 連続タッチ防止クールダウン状態（1秒）
+let touchLockedUntil = 0;
+let touchLockTimerId = null;
+
+// 表示役割（'both': 両画面同期 / 'board': 盤面固定 / 'control': コントロール固定）
+let displayRole = 'both';
+let logicalScreen = 'board'; // 'board' | 'choice' | 'dice' | 'result'
 
 // Firebase 2台同期状態
 const MY_CLIENT_ID = 'client_' + Math.random().toString(36).substring(2, 10);
@@ -69,7 +75,7 @@ let fbFns = null;
 let roomUnsubscribe = null;
 let processedEventIds = new Set();
 
-// 内蔵カメラ待機 ＆ 視線判定ON/OFF状態（各端末ローカル）
+// 内蔵カメラ待機 ＆ 視線判定ON/OFF状態（眼鏡・曖昧視線対応）
 let showGazeGauge = true;
 let cameraStandby = false;
 let cameraLoading = false;
@@ -79,6 +85,8 @@ let videoStream = null;
 let cameraLoopRafId = null;
 let lastVideoTime = -1;
 let smoothedGazeScore = 0;
+let latestRawGazeScore = 0;
+let gazeBaselineOffset = 0; // 正面キャリブレーション基準値
 
 // 2秒注視カウント管理
 let activeGazeTarget = null; // 'choice-left' | 'choice-right' | 'dice-screen' | null
@@ -87,7 +95,128 @@ let gazeRafId = null;
 let gazeCooldownUntil = 0;
 
 /* =========================================================
- * 3. Firebase Realtime Database 初期化 ＆ 同期制御
+ * 3. 表示役割（両画面 / 盤面表示 / コントロール表示）制御
+ * ========================================================= */
+function setDisplayRole(role) {
+  if (!['both', 'board', 'control'].includes(role)) role = 'both';
+  displayRole = role;
+
+  try {
+    localStorage.setItem('umigame_display_role', displayRole);
+  } catch (e) {}
+
+  ['both', 'board', 'control'].forEach(r => {
+    document.getElementById(`btn-role-${r}`)?.classList.toggle('active', r === displayRole);
+  });
+
+  const sel = document.getElementById('display-role-select');
+  if (sel && sel.value !== displayRole) {
+    sel.value = displayRole;
+  }
+
+  applyDisplayRoleConstraints();
+}
+
+function changeDisplayRole(role) {
+  setDisplayRole(role);
+}
+
+function applyDisplayRoleConstraints() {
+  const actionArea = document.getElementById('board-action-area');
+  const fixedNotice = document.getElementById('board-fixed-notice');
+  const peekBtn = document.getElementById('btn-choice-peek-board');
+
+  if (displayRole === 'board') {
+    actionArea?.classList.add('hidden');
+    fixedNotice?.classList.remove('hidden');
+  } else {
+    actionArea?.classList.remove('hidden');
+    fixedNotice?.classList.add('hidden');
+  }
+
+  if (peekBtn) {
+    // コントロール固定時は盤面へ戻らない（盤面情報バーを上部表示）
+    peekBtn.classList.toggle('hidden', displayRole === 'control');
+  }
+
+  // ゲーム開始前モーダル中は何もしない
+  if (!document.getElementById('setup-modal').classList.contains('hidden')) return;
+  if (players.length === 0) return;
+
+  if (logicalScreen === 'result') {
+    document.getElementById('choice-screen').classList.add('hidden');
+    document.getElementById('dice-screen').classList.add('hidden');
+    document.getElementById('result-modal').classList.remove('hidden');
+    return;
+  }
+
+  if (displayRole === 'board') {
+    // 盤面表示（固定）：常に盤面を表示し、選択画面・サイコロ画面は開かない
+    setGazeInputActive(false);
+    document.getElementById('choice-screen').classList.add('hidden');
+    document.getElementById('dice-screen').classList.add('hidden');
+  } else if (displayRole === 'control') {
+    // コントロール表示（固定）：移動アニメーション中以外は常に選択画面またはサイコロ画面を表示
+    if (isMoving) {
+      document.getElementById('choice-screen').classList.add('hidden');
+      document.getElementById('dice-screen').classList.add('hidden');
+    } else if (logicalScreen === 'dice' || isDiceRolling || isAwaitingPostRoll) {
+      if (document.getElementById('dice-screen').classList.contains('hidden')) {
+        openDiceScreenLocal(true);
+      }
+    } else {
+      // board状態であってもコントロール端末は即座に選択画面を表示して待機
+      openChoiceScreenLocal(true);
+    }
+  } else {
+    // 両画面（同期）：logicalScreen に従って両端末が同じ画面を表示
+    if (logicalScreen === 'choice') {
+      openChoiceScreenLocal(false);
+    } else if (logicalScreen === 'dice') {
+      if (document.getElementById('dice-screen').classList.contains('hidden')) {
+        openDiceScreenLocal(false);
+      }
+    } else {
+      setGazeInputActive(false);
+      document.getElementById('choice-screen').classList.add('hidden');
+      document.getElementById('dice-screen').classList.add('hidden');
+    }
+  }
+}
+
+/* =========================================================
+ * 4. 連続タッチ防止クールダウン（1.0秒）
+ * ========================================================= */
+function startTouchCooldown(durationMs = TOUCH_COOLDOWN_MS) {
+  touchLockedUntil = performance.now() + durationMs;
+  if (touchLockTimerId) {
+    clearTimeout(touchLockTimerId);
+    touchLockTimerId = null;
+  }
+
+  document.getElementById('choice-left')?.classList.add('touch-locked');
+  document.getElementById('choice-right')?.classList.add('touch-locked');
+  document.getElementById('dice-gaze-zone')?.classList.add('touch-locked');
+
+  updateChoiceScreenSubtexts();
+  updateDiceScreenInstructionText();
+
+  touchLockTimerId = setTimeout(() => {
+    touchLockTimerId = null;
+    document.getElementById('choice-left')?.classList.remove('touch-locked');
+    document.getElementById('choice-right')?.classList.remove('touch-locked');
+    document.getElementById('dice-gaze-zone')?.classList.remove('touch-locked');
+    updateChoiceScreenSubtexts();
+    updateDiceScreenInstructionText();
+  }, durationMs);
+}
+
+function isTouchLocked() {
+  return performance.now() < touchLockedUntil;
+}
+
+/* =========================================================
+ * 5. Firebase Realtime Database 初期化 ＆ 同期制御
  * ========================================================= */
 async function ensureFirebase() {
   if (fbDb && fbFns) return true;
@@ -147,10 +276,11 @@ function updateSyncStatusBadge() {
 }
 
 function showSyncInfoAlert() {
+  const roleLabel = displayRole === 'both' ? '両画面（同期）' : (displayRole === 'board' ? '盤面表示（固定）' : 'コントロール表示（固定）');
   if (syncEnabled && currentRoomCode) {
-    alert(`【2台リアルタイム同期中】\nルーム番号: ${currentRoomCode}\n\nもう1台の端末で「ルーム参加」を選び、番号「${currentRoomCode}」を入力すると同じ画面が連動します。`);
+    alert(`【2台リアルタイム同期中】\nルーム番号: ${currentRoomCode}\nこの端末の表示役割: ${roleLabel}\n\n右上のメニューから「両画面」「盤面表示」「コントロール表示」をいつでも切り替えられます。`);
   } else {
-    alert('現在は「1台モード（オフライン）」で動作中です。\n2台で同期したい場合は「リセット」から「ルーム作成」または「ルーム参加」を選んでください。');
+    alert(`現在は「1台モード（オフライン）」で動作中です。\n表示役割: ${roleLabel}`);
   }
 }
 
@@ -176,7 +306,6 @@ function subscribeToRoom(roomCode) {
     if (!ev.id || processedEventIds.has(ev.id)) return;
     processedEventIds.add(ev.id);
 
-    // メモリ肥大化防止
     if (processedEventIds.size > 100) {
       const first = processedEventIds.values().next().value;
       processedEventIds.delete(first);
@@ -195,7 +324,7 @@ function buildCurrentSnapshot(screenName) {
     activePlayerIndex: activePlayerIndex,
     currentTurnDices: [...currentTurnDices],
     projectedTargetPos: projectedTargetPos,
-    screen: screenName || 'board',
+    screen: screenName || logicalScreen || 'board',
     logs: [...logHistory].slice(0, 30),
     updatedAt: Date.now()
   };
@@ -273,7 +402,6 @@ async function joinExistingRoom() {
     updateSyncStatusBadge();
     subscribeToRoom(code);
 
-    // 現在のスナップショットから画面・盤面を完全復元
     restoreFromSnapshot(roomData.snapshot);
 
     const wantStandby = document.getElementById('chk-camera-standby')?.checked;
@@ -293,11 +421,9 @@ async function joinExistingRoom() {
 
 function restoreFromSnapshot(snap) {
   if (!snap) return;
-  clearRedoTimers();
   setGazeInputActive(false);
 
   players = snap.players || [];
-  // Firebaseは空配列を保存しないため、21マス分の配列を確実に再構築する
   const rawBoard = snap.board || {};
   board = Array.from({ length: BOARD_SIZE }, (_, idx) => {
     const cellArr = rawBoard[idx];
@@ -310,13 +436,13 @@ function restoreFromSnapshot(snap) {
   currentTurnDices = Array.isArray(snap.currentTurnDices) ? [...snap.currentTurnDices] : [];
   projectedTargetPos = snap.projectedTargetPos !== undefined ? snap.projectedTargetPos : null;
   logHistory = Array.isArray(snap.logs) ? [...snap.logs] : [];
+  logicalScreen = snap.screen || 'board';
 
   isMoving = false;
   isDiceRolling = false;
-  isAwaitingRedo = false;
+  isAwaitingPostRoll = false;
   pendingRollData = null;
 
-  // ヘッダー・カード表示更新
   if (currentEggCard !== null) {
     document.getElementById('current-egg-card').innerText = currentEggCard;
     document.getElementById('deck-count-badge').innerText = `残り卵カード: ${eggDeck.length}枚`;
@@ -325,7 +451,6 @@ function restoreFromSnapshot(snap) {
     document.getElementById('deck-count-badge').innerText = '残り卵カード: なし';
   }
 
-  // ダイス表示復元
   for (let i = 1; i <= 3; i++) {
     const d = document.getElementById(`dice-${i}`);
     d.classList.remove('burst-dice');
@@ -341,10 +466,8 @@ function restoreFromSnapshot(snap) {
   const count = currentTurnDices.length;
   document.getElementById('dice-calc-formula').innerText = `合計: ${sum} × ${count}個 = ${sum * count}マス`;
 
-  // ログ復元
   renderLogsFromHistory();
 
-  // モーダル切り替え
   document.getElementById('setup-modal').classList.add('hidden');
   document.getElementById('result-modal').classList.add('hidden');
   document.getElementById('dice-screen').classList.add('hidden');
@@ -355,17 +478,11 @@ function restoreFromSnapshot(snap) {
   highlightTargetCell(projectedTargetPos);
   autoFitZoom();
 
-  if (snap.screen === 'choice') {
-    openChoiceScreenLocal();
-  } else if (snap.screen === 'dice') {
-    openDiceScreenLocal();
-  } else if (snap.screen === 'result') {
-    finishGameLocal();
-  }
+  applyDisplayRoleConstraints();
 }
 
 function processGameEvent(ev, snapshot) {
-  const { type, payload, senderId } = ev;
+  const { type, payload } = ev;
 
   switch (type) {
     case 'START_GAME':
@@ -375,22 +492,33 @@ function processGameEvent(ev, snapshot) {
       break;
 
     case 'OPEN_CHOICE':
-      openChoiceScreenLocal();
+      logicalScreen = 'choice';
+      if (displayRole !== 'board') {
+        openChoiceScreenLocal(true);
+      }
       break;
 
     case 'HIDE_CHOICE':
-      hideChoiceScreenTemporarilyLocal();
+      logicalScreen = 'board';
+      if (displayRole === 'both') {
+        hideChoiceScreenTemporarilyLocal();
+      }
       break;
 
     case 'OPEN_DICE':
-      openDiceScreenLocal();
+      logicalScreen = 'dice';
+      if (displayRole !== 'board') {
+        openDiceScreenLocal(true);
+      }
       break;
 
     case 'ROLL_DICE':
-      triggerDiceRollLocal(payload.rollVal, senderId === MY_CLIENT_ID);
+      logicalScreen = 'dice';
+      triggerDiceRollLocal(payload.rollVal);
       break;
 
     case 'REDO_DICE':
+      logicalScreen = 'dice';
       handleDiceRedoLocal();
       break;
 
@@ -409,7 +537,7 @@ function processGameEvent(ev, snapshot) {
 }
 
 /* =========================================================
- * 4. 画面自動フィット（iPad横向き・PCレスポンシブ）
+ * 6. 画面自動フィット（iPad横向き・PCレスポンシブ）
  * ========================================================= */
 function autoFitZoom() {
   const actualVh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
@@ -449,7 +577,7 @@ if (window.visualViewport) {
 }
 
 /* =========================================================
- * 5. Web Audio API (効果音の合成)
+ * 7. Web Audio API (効果音の合成)
  * ========================================================= */
 function initAudio() {
   if (!audioCtx) {
@@ -530,7 +658,7 @@ function soundVictory() {
 }
 
 /* =========================================================
- * 6. 内蔵カメラ待機（ラグなし） ＆ 視線判定ON/OFF切替
+ * 8. 内蔵カメラ待機 ＆ 眼鏡・曖昧視線・顔向き優先判定
  * ========================================================= */
 async function toggleCameraStandby() {
   if (cameraLoading) return;
@@ -589,13 +717,18 @@ async function startCameraStandby() {
         },
         outputFaceBlendshapes: true,
         runningMode: 'VIDEO',
-        numFaces: 1
+        numFaces: 1,
+        // 眼鏡や照明反射でも顔をロストしにくいよう検出信頼度を緩和
+        minFaceDetectionConfidence: 0.35,
+        minFacePresenceConfidence: 0.35,
+        minTrackingConfidence: 0.35
       });
     }
 
     cameraStandby = true;
     cameraLoading = false;
     smoothedGazeScore = 0;
+    gazeBaselineOffset = 0;
     updateCameraButtonUI('on');
     statusEl.innerText = gazeInputActive ? '視線入力ON' : '待機中（タッチ操作）';
 
@@ -644,6 +777,18 @@ function updateCameraButtonUI(state) {
   } else {
     btn.innerText = '📷 カメラ待機: OFF';
     btn.classList.remove('btn-camera-on');
+  }
+}
+
+function calibrateGazeCenter(event) {
+  if (event) event.stopPropagation();
+  gazeBaselineOffset = latestRawGazeScore;
+  smoothedGazeScore = 0;
+  stopGazeTracking();
+  soundModeSwitch(true);
+  const statusEl = document.getElementById('camera-status-text');
+  if (statusEl) {
+    statusEl.innerText = '🎯 正面をリセットしました';
   }
 }
 
@@ -712,6 +857,15 @@ function setGazeInputActive(active) {
     btn.classList.toggle('is-gaze-on', gazeInputActive);
   });
 
+  const calBtns = [
+    document.getElementById('btn-choice-calibrate'),
+    document.getElementById('btn-dice-calibrate')
+  ];
+  calBtns.forEach(btn => {
+    if (!btn) return;
+    btn.classList.toggle('hidden', !gazeInputActive);
+  });
+
   updateChoiceScreenSubtexts();
   updateDiceScreenInstructionText();
 }
@@ -722,29 +876,41 @@ function updateChoiceScreenSubtexts() {
   const moveSub = document.getElementById('choice-move-sub');
   if (!rollSub || !moveSub) return;
 
+  if (isTouchLocked()) {
+    rollSub.innerText = '⏳ 少し待ってからタッチしてね…';
+    moveSub.innerText = count === 0 ? '※1個目はサイコロを振ります' : '⏳ 少し待ってからタッチしてね…';
+    return;
+  }
+
   if (count === 0) {
-    rollSub.innerText = gazeInputActive ? '左を2秒見続ける（またはタッチ）' : '画面をタッチして振る';
+    rollSub.innerText = gazeInputActive ? '左を見る／顔を少し左へ（またはタッチ）' : '画面をタッチして振る';
     moveSub.innerText = '※1個目はサイコロを振ります';
   } else {
     rollSub.innerText = gazeInputActive
-      ? `${count + 1}個目：左を2秒見る（合計8以上でバースト）`
+      ? `${count + 1}個目：左を見る／顔を左へ（8以上でバースト）`
       : `${count + 1}個目：タッチして振る（合計8以上でバースト）`;
     moveSub.innerText = gazeInputActive
-      ? '右を2秒見続ける（またはタッチ）'
+      ? '右を見る／顔を少し右へ（またはタッチ）'
       : 'タッチしてここで進む';
   }
 }
 
 function updateDiceScreenInstructionText() {
-  if (isDiceRolling || isAwaitingRedo) return;
+  if (isDiceRolling || isAwaitingPostRoll) return;
   const title = document.getElementById('dice-screen-title');
   const msg = document.getElementById('dice-screen-message');
   if (!title || !msg) return;
 
   const diceNum = currentTurnDices.length + 1;
+  if (isTouchLocked()) {
+    title.innerText = `${diceNum}個目のサイコロを振ろう！`;
+    msg.innerText = '⏳ 少し待ってから画面をタッチしてください…';
+    return;
+  }
+
   if (gazeInputActive) {
-    title.innerText = `${diceNum}個目：画面を2秒見続けて振ろう！`;
-    msg.innerText = '👁️ 視線入力ON：画面を2秒間見続ける（またはタッチ）と振れます';
+    title.innerText = `${diceNum}個目：画面を2秒見て振ろう！`;
+    msg.innerText = '👁️ 視線入力ON：画面の方を2秒見る（またはタッチ）と振れます';
   } else {
     title.innerText = `${diceNum}個目のサイコロを振ろう！`;
     msg.innerText = '👆 タッチ操作：画面のどこかをタッチしてください';
@@ -777,15 +943,22 @@ function cameraDetectionLoop() {
       if (result && result.faceLandmarks && result.faceLandmarks.length > 0) {
         const lm = result.faceLandmarks[0];
 
+        // 1. 顔の左右の向き (Yaw) ＆ わずかな首の傾き (Roll) も加味して曖昧判定に対応
         const leftCheekX = lm[234].x;
         const rightCheekX = lm[454].x;
         const faceWidth = Math.max(0.05, Math.abs(rightCheekX - leftCheekX));
         const faceCenterX = (leftCheekX + rightCheekX) / 2;
         const noseOffset = (lm[1].x - faceCenterX) / faceWidth;
-        const headScore = -noseOffset * 2.2;
+        const headYawScore = -noseOffset * 2.8; // 左: 負, 右: 正
 
+        // 首の傾き（目尻の傾き）を少し補助に加える（首をかしげて左右を選ぶ生徒にも対応）
+        const tiltDy = lm[263].y - lm[33].y;
+        const tiltDx = Math.max(0.04, Math.abs(lm[263].x - lm[33].x));
+        const headTiltScore = -(tiltDy / tiltDx) * 0.65;
+
+        // 2. 瞳の左右視線（眼鏡の反射時は無理に瞳に頼らず顔向きを優先）
         let eyeScore = 0;
-        let eyesClosed = false;
+        let eyeConfidenceWeight = 0.35;
         if (result.faceBlendshapes && result.faceBlendshapes.length > 0) {
           const cats = result.faceBlendshapes[0].categories;
           const map = {};
@@ -794,34 +967,44 @@ function cameraDetectionLoop() {
           }
           const lookLeft = ((map.eyeLookOutLeft || 0) + (map.eyeLookInRight || 0)) / 2;
           const lookRight = ((map.eyeLookOutRight || 0) + (map.eyeLookInLeft || 0)) / 2;
-          eyeScore = (lookRight - lookLeft) * 1.8;
+          eyeScore = (lookRight - lookLeft) * 2.1;
 
-          const blinkAvg = ((map.eyeBlinkLeft || 0) + (map.eyeBlinkRight || 0)) / 2;
-          eyesClosed = blinkAvg > 0.72;
+          // 瞳の動きが弱く検出されている場合（眼鏡反射など）はさらに顔向き比重を上げる
+          if (Math.abs(lookRight - lookLeft) < 0.08) {
+            eyeConfidenceWeight = 0.15;
+          }
         }
 
-        const rawScore = Math.max(-1, Math.min(1, eyeScore * 0.65 + headScore * 0.55));
-        smoothedGazeScore = smoothedGazeScore * 0.68 + rawScore * 0.32;
+        const combinedRaw = Math.max(
+          -1.2,
+          Math.min(1.2, eyeScore * eyeConfidenceWeight + headYawScore * 0.85 + headTiltScore * 0.25)
+        );
+        latestRawGazeScore = combinedRaw;
+
+        const calibratedScore = Math.max(-1, Math.min(1, combinedRaw - gazeBaselineOffset));
+        smoothedGazeScore = smoothedGazeScore * 0.6 + calibratedScore * 0.4;
 
         const dotPct = Math.max(6, Math.min(94, 50 + smoothedGazeScore * 44));
         if (dotEl) dotEl.style.left = `${dotPct}%`;
 
+        // 曖昧な視線・顔の向きでも反応しやすいしきい値（±0.09）
         let direction = 'center';
-        if (smoothedGazeScore < -0.16) {
+        if (smoothedGazeScore < -0.09) {
           direction = 'left';
-          if (statusEl) statusEl.innerText = '◀ 左を見ています';
-        } else if (smoothedGazeScore > 0.16) {
+          if (statusEl) statusEl.innerText = '◀ 左を向いています';
+        } else if (smoothedGazeScore > 0.09) {
           direction = 'right';
-          if (statusEl) statusEl.innerText = '右を見ています ▶';
+          if (statusEl) statusEl.innerText = '右を向いています ▶';
         } else {
           if (statusEl) statusEl.innerText = '● 画面を見ています';
         }
 
-        handleCameraGazeState(true, direction, eyesClosed);
+        // 眼鏡反射でeyeBlinkが誤反応しやすいため、顔が見えていれば即OKとする
+        handleCameraGazeState(true, direction);
       } else {
-        if (statusEl) statusEl.innerText = '顔が見つかりません';
+        if (statusEl) statusEl.innerText = '顔を探しています...';
         if (dotEl) dotEl.style.left = '50%';
-        handleCameraGazeState(false, 'none', true);
+        handleCameraGazeState(false, 'none');
       }
     }
   }
@@ -829,7 +1012,7 @@ function cameraDetectionLoop() {
   cameraLoopRafId = requestAnimationFrame(cameraDetectionLoop);
 }
 
-function handleCameraGazeState(faceDetected, direction, eyesClosed) {
+function handleCameraGazeState(faceDetected, direction) {
   if (!gazeInputActive) return;
 
   const choiceVisible = !document.getElementById('choice-screen').classList.contains('hidden');
@@ -859,10 +1042,11 @@ function handleCameraGazeState(faceDetected, direction, eyesClosed) {
         stopGazeTracking();
       }
     }
-  } else if (diceVisible && !isDiceRolling && !isAwaitingRedo) {
-    if (faceDetected && !eyesClosed) {
+  } else if (diceVisible && !isDiceRolling && !isAwaitingPostRoll) {
+    // ダイス画面では「顔がカメラに映っていれば（曖昧な視線でも）」2秒で振る
+    if (faceDetected) {
       if (activeGazeTarget !== 'dice-screen') {
-        startGazeTracking('dice-screen', 250);
+        startGazeTracking('dice-screen', 200);
       }
     } else {
       if (activeGazeTarget === 'dice-screen') {
@@ -875,7 +1059,7 @@ function handleCameraGazeState(faceDetected, direction, eyesClosed) {
 }
 
 /* =========================================================
- * 7. 視線2秒注視ゲージ＆表示切替
+ * 9. 視線2秒注視ゲージ＆表示切替
  * ========================================================= */
 function initGazeSettings() {
   try {
@@ -883,8 +1067,13 @@ function initGazeSettings() {
     if (saved !== null) {
       showGazeGauge = saved === 'true';
     }
+    const savedRole = localStorage.getItem('umigame_display_role');
+    if (savedRole && ['both', 'board', 'control'].includes(savedRole)) {
+      displayRole = savedRole;
+    }
   } catch (e) {}
   applyGazeGaugeVisibility();
+  setDisplayRole(displayRole);
 }
 
 function toggleGazeGauge() {
@@ -979,11 +1168,11 @@ function startGazeTracking(targetKey, cooldownMs = 0) {
 
 function onGazeCompleted(targetKey) {
   if (targetKey === 'choice-left') {
-    selectChoiceRoll();
+    selectChoiceRoll(true);
   } else if (targetKey === 'choice-right') {
-    selectChoiceMove();
+    selectChoiceMove(true);
   } else if (targetKey === 'dice-screen') {
-    triggerDiceRoll();
+    triggerDiceRoll(true);
   }
 }
 
@@ -993,29 +1182,29 @@ function setupTouchListeners() {
   const diceGazeZone = document.getElementById('dice-gaze-zone');
 
   choiceLeft.addEventListener('click', () => {
-    if (!choiceLeft.classList.contains('disabled')) {
-      stopGazeTracking();
-      selectChoiceRoll();
-    }
+    if (choiceLeft.classList.contains('disabled')) return;
+    if (isTouchLocked()) return; // 連続タッチ防止（1秒ロック中）
+    stopGazeTracking();
+    selectChoiceRoll(false);
   });
 
   choiceRight.addEventListener('click', () => {
-    if (!choiceRight.classList.contains('disabled')) {
-      stopGazeTracking();
-      selectChoiceMove();
-    }
+    if (choiceRight.classList.contains('disabled')) return;
+    if (isTouchLocked()) return; // 連続タッチ防止（1秒ロック中）
+    stopGazeTracking();
+    selectChoiceMove(false);
   });
 
   diceGazeZone.addEventListener('click', () => {
-    if (!isDiceRolling && !isAwaitingRedo) {
-      stopGazeTracking();
-      triggerDiceRoll();
-    }
+    if (isDiceRolling || isAwaitingPostRoll) return;
+    if (isTouchLocked()) return; // 連続タッチ防止（1秒ロック中）
+    stopGazeTracking();
+    triggerDiceRoll(false);
   });
 }
 
 /* =========================================================
- * 8. 初期化・設定フロー
+ * 10. 初期化・設定フロー
  * ========================================================= */
 window.addEventListener('DOMContentLoaded', () => {
   initGazeSettings();
@@ -1087,7 +1276,6 @@ function setPlayerCount(num) {
 
 async function startGame() {
   initAudio();
-  clearRedoTimers();
   setGazeInputActive(false);
 
   const startBtn = document.getElementById('btn-start-game');
@@ -1140,10 +1328,10 @@ async function startGame() {
   activePlayerIndex = 0;
   currentTurnDices = [];
   projectedTargetPos = null;
-  logHistory = ['ゲームが開始されました！盤面を確認して「選択画面に進む」を押してください。'];
+  logHistory = ['ゲームが開始されました！'];
   isMoving = false;
   isDiceRolling = false;
-  isAwaitingRedo = false;
+  isAwaitingPostRoll = false;
   pendingRollData = null;
 
   const wantStandby = document.getElementById('chk-camera-standby')?.checked;
@@ -1169,7 +1357,7 @@ function drawNextEggCard() {
 }
 
 /* =========================================================
- * 9. 行き先ハイライト（点滅）管理
+ * 11. 行き先ハイライト（点滅）管理
  * ========================================================= */
 function clearTargetHighlight() {
   projectedTargetPos = null;
@@ -1190,7 +1378,7 @@ function highlightTargetCell(targetPos) {
 }
 
 /* =========================================================
- * 10. 左右分割：行動選択画面（同期対応）
+ * 12. 左右分割：行動選択画面（同期 ＆ 表示役割対応）
  * ========================================================= */
 function makeTurtleScreenBackground(hex) {
   const clean = (hex || '#0f172a').replace('#', '');
@@ -1203,16 +1391,35 @@ function makeTurtleScreenBackground(hex) {
   return `linear-gradient(155deg, rgba(${r}, ${g}, ${b}, 0.90) 0%, rgba(${dr}, ${dg}, ${db}, 0.94) 100%)`;
 }
 
+function updateMiniBoardSummaries() {
+  if (players.length === 0) return;
+  const activePlayer = players[activePlayerIndex];
+  const loc = findTurtleLocation(activePlayer.id);
+  const stack = board[loc.pos];
+  const topPlayer = players[stack[stack.length - 1]];
+
+  const sum = currentTurnDices.reduce((a, b) => a + b, 0);
+  const count = currentTurnDices.length;
+  const steps = sum * count;
+  const targetStr = steps > 0 ? ` → 行き先: ${(loc.pos + steps) % BOARD_SIZE}番` : '';
+
+  const text = `現在: ${loc.pos}番マス${targetStr} ｜ トップ: ${topPlayer.name} (${topPlayer.score}点)`;
+  const el1 = document.getElementById('choice-mini-board-info');
+  const el2 = document.getElementById('dice-mini-board-info');
+  if (el1) el1.innerText = text;
+  if (el2) el2.innerText = text;
+}
+
 function openChoiceScreen() {
-  if (players.length === 0 || isMoving || isDiceRolling || isAwaitingRedo) return;
+  if (players.length === 0 || isMoving || isDiceRolling || isAwaitingPostRoll) return;
   if (!document.getElementById('result-modal').classList.contains('hidden')) return;
 
   const snap = buildCurrentSnapshot('choice');
   dispatchGameEvent('OPEN_CHOICE', {}, snap);
 }
 
-function openChoiceScreenLocal() {
-  if (players.length === 0) return;
+function openChoiceScreenLocal(withCooldown = true) {
+  if (players.length === 0 || displayRole === 'board') return;
   setGazeInputActive(false);
 
   const activePlayer = players[activePlayerIndex];
@@ -1250,44 +1457,54 @@ function openChoiceScreenLocal() {
     moveTitle.innerText = `${steps}マス移動する`;
   }
 
-  updateChoiceScreenSubtexts();
+  updateMiniBoardSummaries();
   document.getElementById('dice-screen').classList.add('hidden');
   document.getElementById('choice-screen').classList.remove('hidden');
+
+  if (withCooldown) {
+    startTouchCooldown(TOUCH_COOLDOWN_MS);
+  } else {
+    updateChoiceScreenSubtexts();
+  }
 }
 
 function hideChoiceScreenTemporarily() {
+  if (displayRole === 'control') return;
   const snap = buildCurrentSnapshot('board');
   dispatchGameEvent('HIDE_CHOICE', {}, snap);
 }
 
 function hideChoiceScreenTemporarilyLocal() {
+  if (displayRole === 'control') return;
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
 }
 
-function selectChoiceRoll() {
+function selectChoiceRoll(fromGaze = false) {
   if (isMoving || isDiceRolling || currentTurnDices.length >= 3) return;
   openDiceScreen();
 }
 
-function selectChoiceMove() {
+function selectChoiceMove(fromGaze = false) {
   if (isMoving || isDiceRolling || currentTurnDices.length === 0) return;
   handleStop();
 }
 
 /* =========================================================
- * 11. 全画面ダイスロール画面（同期＆2秒やり直し対応）
+ * 13. 全画面ダイスロール画面（手動「やり直し」「次へ」コントロール）
  * ========================================================= */
 function openDiceScreen() {
   initAudio();
-  if (isMoving || isDiceRolling || isAwaitingRedo || currentTurnDices.length >= 3) return;
+  if (isMoving || isDiceRolling || isAwaitingPostRoll || currentTurnDices.length >= 3) return;
 
   const snap = buildCurrentSnapshot('dice');
   dispatchGameEvent('OPEN_DICE', {}, snap);
 }
 
-function openDiceScreenLocal() {
+function openDiceScreenLocal(withCooldown = true) {
   initAudio();
+  if (displayRole === 'board') return;
+
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
 
@@ -1311,33 +1528,39 @@ function openDiceScreenLocal() {
     rollerBanner.innerText = `サイコロ振るのは${getFullDisplayName(activePlayer)}です`;
   }
 
+  updateMiniBoardSummaries();
   res.classList.add('hidden');
   redoArea.classList.add('hidden');
   bigDice.innerText = '🎲';
   bigDice.classList.remove('rolling-anim');
 
   isDiceRolling = false;
-  isAwaitingRedo = false;
+  isAwaitingPostRoll = false;
   pendingRollData = null;
 
-  updateDiceScreenInstructionText();
   screen.classList.remove('hidden');
+
+  if (withCooldown) {
+    startTouchCooldown(TOUCH_COOLDOWN_MS);
+  } else {
+    updateDiceScreenInstructionText();
+  }
 }
 
-function triggerDiceRoll() {
-  if (isDiceRolling || isAwaitingRedo) return;
+function triggerDiceRoll(fromGaze = false) {
+  if (isDiceRolling || isAwaitingPostRoll) return;
   const rollVal = Math.floor(Math.random() * 6) + 1;
   dispatchGameEvent('ROLL_DICE', { rollVal });
 }
 
-function triggerDiceRollLocal(rollVal, isInitiator) {
-  if (isDiceRolling || isAwaitingRedo) return;
+function triggerDiceRollLocal(rollVal) {
+  if (isDiceRolling || isAwaitingPostRoll) return;
   isDiceRolling = true;
   stopGazeTracking();
 
-  // 万一どちらかの端末でダイス画面が閉じていたら開く
-  if (document.getElementById('dice-screen').classList.contains('hidden')) {
-    openDiceScreenLocal();
+  // 盤面固定端末以外では、万一閉じていたらダイス画面を開く
+  if (displayRole !== 'board' && document.getElementById('dice-screen').classList.contains('hidden')) {
+    openDiceScreenLocal(false);
     isDiceRolling = true;
   }
 
@@ -1352,6 +1575,12 @@ function triggerDiceRollLocal(rollVal, isInitiator) {
   res.classList.add('hidden');
   redoArea.classList.add('hidden');
   bigDice.classList.add('rolling-anim');
+
+  // 盤面固定端末のメッセージも連動更新
+  if (displayRole === 'board') {
+    document.getElementById('turn-instruction').innerHTML =
+      `🎲 <b>${getFullDisplayName(players[activePlayerIndex])}</b> がサイコロを振っています…`;
+  }
 
   setTimeout(() => {
     bigDice.classList.remove('rolling-anim');
@@ -1372,59 +1601,32 @@ function triggerDiceRollLocal(rollVal, isInitiator) {
       res.style.color = '#facc15';
     }
     res.classList.remove('hidden');
-    msg.innerText = '間違いなら2秒以内に「やり直し」を押してください';
+    msg.innerText = '「🔄 やり直し」または「▶ 次へ」を選んでください';
+
+    if (displayRole === 'board') {
+      document.getElementById('turn-instruction').innerHTML =
+        sum >= 8
+          ? `🎲 出目: <b>${rollVal}</b>（合計 ${sum} 💥 バースト！）操作端末の「次へ」待ち…`
+          : `🎲 出目: <b>${rollVal}</b>（合計 ${sum} → ${targetSteps}マス）操作端末の「次へ」待ち…`;
+    }
 
     isDiceRolling = false;
-    startRedoGracePeriod(isInitiator);
+    isAwaitingPostRoll = true;
+    // 「やり直し」「次へ」ボタンは即押し可能にする
+    redoArea.classList.remove('hidden');
   }, 800);
-}
-
-function startRedoGracePeriod(isInitiator) {
-  isAwaitingRedo = true;
-  const redoArea = document.getElementById('dice-redo-area');
-  const timerBar = document.getElementById('redo-timer-bar');
-  redoArea.classList.remove('hidden');
-  timerBar.style.width = '100%';
-
-  const startTime = performance.now();
-  redoIntervalId = setInterval(() => {
-    const elapsed = performance.now() - startTime;
-    const remainPct = Math.max(0, 100 - (elapsed / REDO_DURATION_MS) * 100);
-    timerBar.style.width = `${remainPct}%`;
-  }, 40);
-
-  // 振った端末が2秒後に確定イベントを送信（非同期モード時は常に自分が送信）
-  if (isInitiator || !syncEnabled) {
-    redoTimeoutId = setTimeout(() => {
-      if (pendingRollData) {
-        dispatchGameEvent('CONFIRM_ROLL', pendingRollData);
-      }
-    }, REDO_DURATION_MS);
-  }
-}
-
-function clearRedoTimers() {
-  if (redoIntervalId) {
-    clearInterval(redoIntervalId);
-    redoIntervalId = null;
-  }
-  if (redoTimeoutId) {
-    clearTimeout(redoTimeoutId);
-    redoTimeoutId = null;
-  }
 }
 
 function handleDiceRedo(event) {
   if (event) event.stopPropagation();
-  if (!isAwaitingRedo) return;
+  if (!isAwaitingPostRoll) return;
   dispatchGameEvent('REDO_DICE', {});
 }
 
 function handleDiceRedoLocal() {
-  if (!isAwaitingRedo) return;
+  if (!isAwaitingPostRoll) return;
 
-  clearRedoTimers();
-  isAwaitingRedo = false;
+  isAwaitingPostRoll = false;
   pendingRollData = null;
   soundRedo();
 
@@ -1437,13 +1639,19 @@ function handleDiceRedoLocal() {
   bigDice.innerText = '🎲';
 
   setGazeInputActive(false);
+  startTouchCooldown(TOUCH_COOLDOWN_MS);
   document.getElementById('dice-screen-message').innerText =
-    'やり直し！タッチして振るか、「視線入力にする」を押してください';
+    'やり直し！少し待ってからタッチ、または「視線入力にする」を押してください';
+}
+
+function handleDiceNext(event) {
+  if (event) event.stopPropagation();
+  if (!isAwaitingPostRoll || !pendingRollData) return;
+  dispatchGameEvent('CONFIRM_ROLL', pendingRollData);
 }
 
 function confirmPendingRollLocal(rollPayload) {
-  clearRedoTimers();
-  isAwaitingRedo = false;
+  isAwaitingPostRoll = false;
   setGazeInputActive(false);
   document.getElementById('dice-redo-area').classList.add('hidden');
   document.getElementById('dice-screen').classList.add('hidden');
@@ -1466,6 +1674,12 @@ function applyRollResultToBoard(lastRoll, sum, count, targetSteps) {
   if (sum >= 8) {
     diceEl.classList.add('burst-dice');
     clearTargetHighlight();
+    logicalScreen = 'board';
+    if (displayRole === 'control') {
+      // バースト時は盤面を見せてスタートに戻る様子を表示
+      document.getElementById('choice-screen').classList.add('hidden');
+      document.getElementById('dice-screen').classList.add('hidden');
+    }
     handleBurst(lastRoll, sum);
   } else {
     document.getElementById('dice-calc-formula').innerText = 
@@ -1476,17 +1690,25 @@ function applyRollResultToBoard(lastRoll, sum, count, targetSteps) {
     highlightTargetCell(projectedPos);
 
     if (currentTurnDices.length < 3) {
+      logicalScreen = 'board';
       document.getElementById('btn-go-choice').disabled = false;
       document.getElementById('turn-instruction').innerHTML =
         `行き先（<b>${projectedPos}番マス</b>）を確認して、「選択画面に進む」を押してください。`;
+
+      // コントロール表示（固定）端末は即座に次の選択画面（振る／移動する）を表示
+      if (displayRole === 'control') {
+        openChoiceScreenLocal(true);
+      }
+
       saveSnapshotIfSynced('board');
     } else {
+      // 3個目を振り終えた場合は自動的に移動開始
       document.getElementById('btn-go-choice').disabled = true;
       setTimeout(() => {
         if (currentTurnDices.length === 3 && !isMoving) {
           executeStepMovementLocal(activePlayerIndex, targetSteps);
         }
-      }, 800);
+      }, 600);
     }
   }
 }
@@ -1498,7 +1720,7 @@ function saveSnapshotIfSynced(screenName) {
 }
 
 /* =========================================================
- * 12. ゲームロジック
+ * 14. ゲームロジック
  * ========================================================= */
 function findTurtleLocation(playerId) {
   for (let pos = 0; pos < BOARD_SIZE; pos++) {
@@ -1563,8 +1785,10 @@ function handleStop() {
 async function executeStepMovementLocal(movingPlayerId, totalSteps) {
   if (isMoving) return;
   isMoving = true;
+  logicalScreen = 'board';
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
+  document.getElementById('dice-screen').classList.add('hidden');
   document.getElementById('btn-go-choice').disabled = true;
 
   const loc = findTurtleLocation(movingPlayerId);
@@ -1635,11 +1859,18 @@ function endTurn() {
   updateUI();
 
   const isFinished = !document.getElementById('result-modal').classList.contains('hidden');
-  saveSnapshotIfSynced(isFinished ? 'result' : 'board');
+  logicalScreen = isFinished ? 'result' : 'board';
+
+  // コントロール固定端末は次のプレイヤーの選択画面を自動表示
+  if (!isFinished && displayRole === 'control') {
+    openChoiceScreenLocal(true);
+  }
+
+  saveSnapshotIfSynced(logicalScreen);
 }
 
 function finishGameLocal() {
-  clearRedoTimers();
+  logicalScreen = 'result';
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
   document.getElementById('dice-screen').classList.add('hidden');
@@ -1671,7 +1902,7 @@ function finishGameLocal() {
 }
 
 /* =========================================================
- * 13. 描画・UI更新
+ * 15. 描画・UI更新
  * ========================================================= */
 function renderBoard() {
   const activeMovingPlayer = players[activePlayerIndex];
@@ -1812,6 +2043,8 @@ function updateUI() {
     `;
     statusContainer.appendChild(row);
   });
+
+  updateMiniBoardSummaries();
 }
 
 function addLog(text) {
@@ -1832,7 +2065,7 @@ function renderLogsFromHistory() {
 }
 
 /* =========================================================
- * 14. リセット処理
+ * 16. リセット処理
  * ========================================================= */
 function confirmReset() {
   if (confirm('ゲームを初期状態に戻しますか？')) {
@@ -1845,7 +2078,6 @@ function resetGame() {
 }
 
 function resetGameLocal() {
-  clearRedoTimers();
   setGazeInputActive(false);
   detachRoomListener();
 
@@ -1855,7 +2087,7 @@ function resetGameLocal() {
 
   isMoving = false;
   isDiceRolling = false;
-  isAwaitingRedo = false;
+  isAwaitingPostRoll = false;
   pendingRollData = null;
   players = [];
   board = Array.from({ length: BOARD_SIZE }, () => []);
@@ -1864,6 +2096,7 @@ function resetGameLocal() {
   activePlayerIndex = 0;
   currentTurnDices = [];
   logHistory = [];
+  logicalScreen = 'board';
 
   clearTargetHighlight();
 
