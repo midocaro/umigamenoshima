@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=19">
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </head>
 <body>
 
@@ -130,7 +131,7 @@
     <div class="header-left">
       <h1 class="game-title">🐢 ウミガメの島</h1>
       <span id="deck-count-badge" class="badge">残り卵カード: 18枚</span>
-      <span id="sync-status-badge" class="sync-badge" onclick="showSyncInfoAlert()" title="現在の同期状態">📱 1台モード</span>
+      <span id="sync-status-badge" class="sync-badge" onclick="openSyncModal()" title="クリックしてルーム作成・QRコード表示">📱 1台モード（＋同期）</span>
       <select id="display-role-select" class="display-role-select" onchange="changeDisplayRole(this.value)" title="この端末の画面表示役割を切り替えます">
         <option value="normal">🖥️ 通常モード</option>
         <option value="control">🎮 コントロール表示</option>
@@ -165,7 +166,7 @@
         </div>
 
         <div id="sync-panel-host" class="sync-panel hidden">
-          <div class="sync-panel-desc">1台目（大画面用など）：下の4桁番号を2台目で入力すると、リアルタイム連動します。</div>
+          <div class="sync-panel-desc">1台目（大画面用など）：ゲーム開始後に<b>ルーム番号と参加用QRコード</b>が表示されます。</div>
           <div class="room-code-row">
             <span class="room-code-label">ルーム番号：</span>
             <input type="text" id="host-room-code" class="room-code-input" maxlength="6" placeholder="1234">
@@ -229,6 +230,48 @@
     </div>
   </div>
 
+  <!-- 同期・途中ルーム作成 ＆ QRコード表示モーダル -->
+  <div id="sync-modal" class="modal-overlay sync-modal-overlay hidden" onclick="closeSyncModal()">
+    <div class="modal-card sync-modal-card" onclick="event.stopPropagation()">
+      <!-- 状態A：1台モードから途中ルーム作成 -->
+      <div id="sync-modal-create" class="sync-modal-section hidden">
+        <h2>📡 途中からルームを作成</h2>
+        <p class="sync-modal-lead">
+          現在の盤面・スコア・手番をそのまま引き継いで、別の端末（iPadなど）とリアルタイム同期できます。
+        </p>
+        <div class="room-code-row">
+          <span class="room-code-label">ルーム番号：</span>
+          <input type="text" id="mid-room-code" class="room-code-input" maxlength="6" placeholder="1234">
+          <button type="button" class="btn-regen-code" onclick="regenerateMidRoomCode()">🔄 番号変更</button>
+        </div>
+        <div id="mid-create-msg" class="sync-status-msg hidden"></div>
+        <button type="button" id="btn-mid-create-room" class="btn-primary-large" style="width:100%;" onclick="createRoomMidGame()">
+          📡 この盤面でルームを作成する
+        </button>
+        <button type="button" class="btn-modal-close" onclick="closeSyncModal()">キャンセル</button>
+      </div>
+
+      <!-- 状態B：同期中（ルーム番号 ＆ QRコード表示） -->
+      <div id="sync-modal-qr" class="sync-modal-section hidden">
+        <h2>🟢 参加用QRコード</h2>
+        <div class="qr-room-number-box">
+          <span class="qr-room-number-label">ルーム番号</span>
+          <span id="qr-room-number-value" class="qr-room-number-value">1234</span>
+        </div>
+        <div id="qr-code-container" class="qr-code-container" aria-label="参加用QRコード"></div>
+        <p class="qr-hint-text">2台目のカメラで読み取ると、そのまま自動参加します。</p>
+        <label class="gaze-checkbox-label qr-role-option">
+          <input type="checkbox" id="chk-qr-as-control" checked onchange="refreshSyncQrCode()">
+          <span>🎮 読み取った端末を「コントロール表示」で開く</span>
+        </label>
+        <div class="qr-actions-row">
+          <button type="button" id="btn-copy-join-url" class="btn-copy-url" onclick="copyJoinUrl()">📋 招待URLをコピー</button>
+          <button type="button" class="btn-primary-large btn-qr-done" onclick="closeSyncModal()">閉じる</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ゲーム終了・結果モーダル -->
   <div id="result-modal" class="modal-overlay hidden">
     <div class="modal-card">
@@ -288,10 +331,20 @@
               <div id="board-stage-dice-header" class="board-stage-header">
                 🎲 サイコロ
               </div>
-              <div class="center-dice-slots">
-                <div id="center-dice-1" class="dice center-dice">-</div>
-                <div id="center-dice-2" class="dice center-dice hidden">-</div>
-                <div id="center-dice-3" class="dice center-dice hidden">-</div>
+              <div id="center-dice-row" class="center-dice-row">
+                <button type="button" id="btn-center-redo" class="btn-center-post btn-center-redo hidden" onclick="handleDiceRedo(event)">
+                  <span class="btn-center-post-icon">🔄</span>
+                  <span class="btn-center-post-label">やり直し</span>
+                </button>
+                <div id="center-dice-slots" class="center-dice-slots">
+                  <div id="center-dice-1" class="dice center-dice">-</div>
+                  <div id="center-dice-2" class="dice center-dice hidden">-</div>
+                  <div id="center-dice-3" class="dice center-dice hidden">-</div>
+                </div>
+                <button type="button" id="btn-center-next" class="btn-center-post btn-center-next hidden" onclick="handleDiceNext(event)">
+                  <span class="btn-center-post-icon">▶</span>
+                  <span class="btn-center-post-label">次へ</span>
+                </button>
               </div>
               <div id="center-dice-calc" class="center-dice-calc">合計: 0 × 0個 = 0マス</div>
               <div id="center-dice-tap-hint" class="center-dice-tap-hint hidden">👆 タッチしてサイコロを振る！</div>
@@ -327,27 +380,12 @@
             </div>
           </div>
 
-          <!-- 通常モード用：サイコロ後の「やり直し」「次へ」ボタン（案B：右パネル配置） -->
-          <div id="board-post-controls" class="board-post-controls hidden">
-            <button type="button" id="btn-board-redo" class="btn-board-redo" onclick="handleDiceRedo(event)">
-              🔄 やり直し
-            </button>
-            <button type="button" id="btn-board-next" class="btn-board-next" onclick="handleDiceNext(event)">
-              ▶ 次へ
-            </button>
-          </div>
         </div>
 
         <!-- スコア・プレイヤー状況一覧 -->
         <div class="scoreboard-card">
           <h3>現在のスコア</h3>
           <div id="player-status-list" class="player-status-list"></div>
-        </div>
-
-        <!-- ログ表示 -->
-        <div class="log-card">
-          <h3>ゲームログ</h3>
-          <div id="game-log" class="game-log"></div>
         </div>
 
       </div>
@@ -362,6 +400,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=17"></script>
+  <script src="script.js?v=19"></script>
 </body>
 </html>

@@ -65,6 +65,8 @@ const MOVE_TELOP_DELAY_MS = 800; // 「移動する」テロップ表示後の�
 // 連続タッチ防止クールダウン状態（1秒）
 let touchLockedUntil = 0;
 let touchLockTimerId = null;
+let postRollLockedUntil = 0;
+let postRollLockTimerId = null;
 
 // 表示役割（'normal': 通常モード / 'control': コントロール表示専用）
 let displayRole = 'normal';
@@ -113,9 +115,56 @@ function normalizeDisplayRole(role) {
 }
 
 function setBoardPostControlsVisible(visible) {
-  const el = document.getElementById('board-post-controls');
-  if (!el) return;
-  el.classList.toggle('hidden', !(visible && displayRole === 'normal'));
+  const show = Boolean(visible && displayRole === 'normal');
+  document.getElementById('btn-center-redo')?.classList.toggle('hidden', !show);
+  document.getElementById('btn-center-next')?.classList.toggle('hidden', !show);
+  document.getElementById('center-dice-row')?.classList.toggle('has-post-controls', show);
+}
+
+function applyPostRollLockUI(locked) {
+  const cRedo = document.getElementById('btn-center-redo');
+  const cNext = document.getElementById('btn-center-next');
+  const dRedo = document.getElementById('btn-dice-redo');
+  const dNext = document.getElementById('btn-dice-next');
+
+  [cRedo, cNext, dRedo, dNext].forEach(btn => {
+    btn?.classList.toggle('post-locked', locked);
+  });
+
+  const cRedoLabel = cRedo?.querySelector('.btn-center-post-label');
+  const cNextLabel = cNext?.querySelector('.btn-center-post-label');
+  if (cRedoLabel) cRedoLabel.innerText = locked ? 'まってね…' : 'やり直し';
+  if (cNextLabel) cNextLabel.innerText = locked ? 'まってね…' : '次へ';
+
+  if (dRedo) dRedo.innerText = locked ? '⏳ 少し待ってね…' : '🔄 やり直し（振り直す）';
+  if (dNext) dNext.innerText = locked ? '⏳ 少し待ってね…' : '▶ 次へ（確定する）';
+}
+
+function startPostRollCooldown(durationMs = TOUCH_COOLDOWN_MS) {
+  postRollLockedUntil = performance.now() + durationMs;
+  if (postRollLockTimerId) {
+    clearTimeout(postRollLockTimerId);
+    postRollLockTimerId = null;
+  }
+  applyPostRollLockUI(true);
+  postRollLockTimerId = setTimeout(() => {
+    postRollLockTimerId = null;
+    postRollLockedUntil = 0;
+    applyPostRollLockUI(false);
+  }, durationMs);
+}
+
+function clearPostRollCooldown() {
+  postRollLockedUntil = 0;
+  if (postRollLockTimerId) {
+    clearTimeout(postRollLockTimerId);
+    postRollLockTimerId = null;
+  }
+  applyPostRollLockUI(false);
+}
+
+function isPostRollLocked() {
+  return performance.now() < postRollLockedUntil;
 }
 
 function setDisplayRole(role) {
@@ -290,24 +339,182 @@ function setSyncModeUI(mode) {
   }
 }
 
+const FALLBACK_APP_URL = 'https://midocaro.github.io/umigamenoshima/';
+
 function updateSyncStatusBadge() {
   const badge = document.getElementById('sync-status-badge');
   if (!badge) return;
   if (syncEnabled && currentRoomCode) {
-    badge.innerText = `🟢 同期中: ${currentRoomCode}`;
+    badge.innerText = `🟢 同期中: ${currentRoomCode} 📷`;
     badge.classList.add('is-online');
   } else {
-    badge.innerText = '📱 1台モード';
+    badge.innerText = '📱 1台モード（＋同期）';
     badge.classList.remove('is-online');
   }
 }
 
-function showSyncInfoAlert() {
-  const roleLabel = displayRole === 'control' ? 'コントロール表示（専用機）' : '通常モード（盤面で操作）';
+function regenerateMidRoomCode() {
+  const inp = document.getElementById('mid-room-code');
+  if (inp) inp.value = generateFourDigitCode();
+}
+
+function buildJoinUrl(roomCode, asControl = true) {
+  let baseUrl = FALLBACK_APP_URL;
+  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    baseUrl = window.location.origin + window.location.pathname;
+  }
+  const params = new URLSearchParams();
+  params.set('room', roomCode);
+  if (asControl) {
+    params.set('role', 'control');
+  }
+  return `${baseUrl}?${params.toString()}`;
+}
+
+function renderQrCodeInto(container, text, size = 208) {
+  if (!container) return;
+  container.innerHTML = '';
+
+  if (typeof window.qrcode === 'function') {
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      container.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+      return;
+    } catch (e) {
+      console.warn('Local QR render failed, falling back to image API:', e);
+    }
+  }
+
+  const img = document.createElement('img');
+  img.alt = '参加用QRコード';
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(text)}`;
+  container.appendChild(img);
+}
+
+function refreshSyncQrCode() {
+  if (!currentRoomCode) return;
+  const asControl = document.getElementById('chk-qr-as-control')?.checked ?? true;
+  const joinUrl = buildJoinUrl(currentRoomCode, asControl);
+  const numEl = document.getElementById('qr-room-number-value');
+  if (numEl) numEl.innerText = currentRoomCode;
+  renderQrCodeInto(document.getElementById('qr-code-container'), joinUrl, 208);
+
+  const copyBtn = document.getElementById('btn-copy-join-url');
+  if (copyBtn) copyBtn.innerText = '📋 招待URLをコピー';
+}
+
+function openSyncModal() {
+  const setupOpen = !document.getElementById('setup-modal')?.classList.contains('hidden');
+  if (setupOpen && !syncEnabled) {
+    setSyncModeUI('host');
+    return;
+  }
+
+  const modal = document.getElementById('sync-modal');
+  const createSec = document.getElementById('sync-modal-create');
+  const qrSec = document.getElementById('sync-modal-qr');
+  const msgEl = document.getElementById('mid-create-msg');
+  if (!modal || !createSec || !qrSec) return;
+
   if (syncEnabled && currentRoomCode) {
-    alert(`【2台リアルタイム同期中】\nルーム番号: ${currentRoomCode}\nこの端末の表示モード: ${roleLabel}\n\n上部のメニューから「通常モード」「コントロール表示」をいつでも切り替えられます。`);
+    createSec.classList.add('hidden');
+    qrSec.classList.remove('hidden');
+    refreshSyncQrCode();
   } else {
-    alert(`現在は「1台モード（オフライン）」で動作中です。\n表示役割: ${roleLabel}`);
+    qrSec.classList.add('hidden');
+    createSec.classList.remove('hidden');
+    regenerateMidRoomCode();
+    if (msgEl) {
+      msgEl.innerText = '';
+      msgEl.classList.add('hidden');
+      msgEl.classList.remove('is-error');
+    }
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeSyncModal() {
+  document.getElementById('sync-modal')?.classList.add('hidden');
+}
+
+function showSyncInfoAlert() {
+  openSyncModal();
+}
+
+async function createRoomMidGame() {
+  const codeInput = document.getElementById('mid-room-code');
+  const msgEl = document.getElementById('mid-create-msg');
+  const btn = document.getElementById('btn-mid-create-room');
+
+  const code = (codeInput?.value || '').trim();
+  if (!code) {
+    if (msgEl) {
+      msgEl.innerText = 'ルーム番号を入力してください';
+      msgEl.classList.add('is-error');
+      msgEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (msgEl) {
+    msgEl.innerText = 'ルームを作成中...';
+    msgEl.classList.remove('is-error');
+    msgEl.classList.remove('hidden');
+  }
+
+  const ok = await ensureFirebase();
+  if (!ok) {
+    if (btn) btn.disabled = false;
+    if (msgEl) msgEl.classList.add('hidden');
+    return;
+  }
+
+  try {
+    const snap = buildCurrentSnapshot(logicalScreen || 'board');
+    await fbFns.set(fbFns.ref(fbDb, `rooms/${code}`), {
+      snapshot: snap,
+      event: null
+    });
+
+    syncEnabled = true;
+    currentRoomCode = code;
+    updateSyncStatusBadge();
+    subscribeToRoom(code);
+
+    addLog(`📡 途中からルーム「${code}」を作成しました。`);
+
+    if (msgEl) msgEl.classList.add('hidden');
+    if (btn) btn.disabled = false;
+
+    // そのまま同じモーダルをQRコード表示に切り替え
+    document.getElementById('sync-modal-create')?.classList.add('hidden');
+    document.getElementById('sync-modal-qr')?.classList.remove('hidden');
+    refreshSyncQrCode();
+  } catch (err) {
+    console.error('Mid-game room create error:', err);
+    if (msgEl) {
+      msgEl.innerText = 'ルーム作成に失敗しました: ' + err.message;
+      msgEl.classList.add('is-error');
+    }
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function copyJoinUrl() {
+  if (!currentRoomCode) return;
+  const asControl = document.getElementById('chk-qr-as-control')?.checked ?? true;
+  const joinUrl = buildJoinUrl(currentRoomCode, asControl);
+  const copyBtn = document.getElementById('btn-copy-join-url');
+
+  try {
+    await navigator.clipboard.writeText(joinUrl);
+    if (copyBtn) copyBtn.innerText = '✅ コピーしました！';
+  } catch (e) {
+    window.prompt('以下のURLをコピーして共有してください：', joinUrl);
   }
 }
 
@@ -467,6 +674,7 @@ function restoreFromSnapshot(snap) {
 
   actionSessionId++;
   clearBoardStageTimer();
+  clearPostRollCooldown();
   setBoardPostControlsVisible(false);
   isMoving = false;
   isDiceRolling = false;
@@ -606,13 +814,16 @@ if (window.visualViewport) {
  * 7. Web Audio API (効果音の合成)
  * ========================================================= */
 function initAudio() {
-  if (!audioCtx) {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AudioContext();
-  }
-  if (audioCtx.state === 'suspended') {
-    audioCtx.resume();
-  }
+  try {
+    if (!audioCtx) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      audioCtx = new AudioContext();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  } catch (e) {}
 }
 
 function playTone(freq, type, duration, delay = 0) {
@@ -1403,6 +1614,24 @@ window.addEventListener('DOMContentLoaded', () => {
   updateSyncStatusBadge();
   setupTouchListeners();
   autoFitZoom();
+
+  // QRコード読み取り（?room=1234&role=control）による自動参加
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = (params.get('room') || '').trim();
+    const roleParam = (params.get('role') || '').trim();
+    if (roleParam === 'control' || roleParam === 'normal') {
+      setDisplayRole(roleParam);
+    }
+    if (roomParam) {
+      setSyncModeUI('join');
+      const joinInput = document.getElementById('join-room-code');
+      if (joinInput) joinInput.value = roomParam;
+      joinExistingRoom();
+    }
+  } catch (e) {
+    console.warn('URL param parse error:', e);
+  }
 });
 
 function initBoardLayout() {
@@ -1530,6 +1759,10 @@ async function startGame() {
   const snap = buildCurrentSnapshot('board');
   await dispatchGameEvent('START_GAME', {}, snap);
   startBtn.disabled = false;
+
+  if (syncEnabled && currentRoomCode) {
+    openSyncModal();
+  }
 }
 
 function drawNextEggCard() {
@@ -1624,6 +1857,15 @@ function renderDiceSlots(options = {}) {
       }
     }
   });
+
+  const visibleCount = (rolling || tentativeRoll !== null)
+    ? Math.max(1, Math.min(3, confirmedCount + 1))
+    : Math.max(1, Math.min(3, confirmedCount));
+  const diceRow = document.getElementById('center-dice-row');
+  if (diceRow) {
+    diceRow.classList.toggle('has-2-dices', visibleCount === 2);
+    diceRow.classList.toggle('has-3-dices', visibleCount >= 3);
+  }
 
   const formulaTargets = [
     document.getElementById('dice-calc-formula'),
@@ -2131,21 +2373,23 @@ function triggerDiceRollLocal(rollVal) {
 
     isDiceRolling = false;
     isAwaitingPostRoll = true;
-    // 「やり直し」「次へ」ボタンは即押し可能にする
+    // 誤連打防止のため出現直後は1.0秒間ロックしてから押せるようにする
     redoArea.classList.remove('hidden');
     setBoardPostControlsVisible(true);
+    startPostRollCooldown(TOUCH_COOLDOWN_MS);
   }, 800);
 }
 
 function handleDiceRedo(event) {
   if (event) event.stopPropagation();
-  if (!isAwaitingPostRoll) return;
+  if (!isAwaitingPostRoll || isPostRollLocked()) return;
   dispatchGameEvent('REDO_DICE', {});
 }
 
 function handleDiceRedoLocal() {
   if (!isAwaitingPostRoll) return;
 
+  clearPostRollCooldown();
   isAwaitingPostRoll = false;
   pendingRollData = null;
   soundRedo();
@@ -2181,11 +2425,12 @@ function handleDiceRedoLocal() {
 
 function handleDiceNext(event) {
   if (event) event.stopPropagation();
-  if (!isAwaitingPostRoll || !pendingRollData) return;
+  if (!isAwaitingPostRoll || !pendingRollData || isPostRollLocked()) return;
   dispatchGameEvent('CONFIRM_ROLL', pendingRollData);
 }
 
 function confirmPendingRollLocal(rollPayload) {
+  clearPostRollCooldown();
   isAwaitingPostRoll = false;
   setGazeInputActive(false);
   document.getElementById('dice-redo-area').classList.add('hidden');
@@ -2421,6 +2666,7 @@ function endTurn() {
 
 function finishGameLocal() {
   logicalScreen = 'result';
+  clearPostRollCooldown();
   hideBoardMainStage();
   setBoardPostControlsVisible(false);
   setGazeInputActive(false);
@@ -2574,7 +2820,8 @@ function updateUI() {
   const decisionMaker = getDecisionMaker(activePlayer.id);
 
   const badge = document.getElementById('active-player-badge');
-  badge.innerText = getFullDisplayName(activePlayer);
+  badge.innerText = `${activePlayer.id + 1}. ${activePlayer.name}`;
+  badge.title = getFullDisplayName(activePlayer);
   badge.style.backgroundColor = activePlayer.color;
   badge.style.color = getContrastTextColor(activePlayer.color);
 
@@ -2599,6 +2846,16 @@ function updateUI() {
 
   const statusContainer = document.getElementById('player-status-list');
   statusContainer.innerHTML = '';
+  statusContainer.classList.remove('count-few', 'count-mid', 'count-many', 'count-max');
+  if (players.length <= 4) {
+    statusContainer.classList.add('count-few');
+  } else if (players.length <= 6) {
+    statusContainer.classList.add('count-mid');
+  } else if (players.length <= 8) {
+    statusContainer.classList.add('count-many');
+  } else {
+    statusContainer.classList.add('count-max');
+  }
 
   players.forEach((p, idx) => {
     const pLoc = findTurtleLocation(p.id);
@@ -2617,21 +2874,23 @@ function updateUI() {
       tagsHtml += `<span class="status-tag tag-moving" style="background:${p.color}; color:${tagTextColor};">移動</span>`;
     }
     if (isCoMoving) {
-      tagsHtml += `<span class="status-tag tag-co-moving">ともに移動</span>`;
+      tagsHtml += `<span class="status-tag tag-co-moving">同乗</span>`;
     }
 
     const row = document.createElement('div');
     row.className = `player-status-row ${isTurn ? 'active' : ''}`;
+    row.title = `${getFullDisplayName(p)} [${pLoc.pos}番マス] ${p.score}点`;
     row.innerHTML = `
-      <div class="player-status-left">
-        <div class="player-status-name">
-          <span class="color-dot" style="background:${p.color};"></span>
-          <span>${p.colorLabel}（${p.name}） [${pLoc.pos}番マス]</span>
-        </div>
-        ${tagsHtml}
+      <div class="player-row-top">
+        <span class="player-num-dot" style="background:${p.color}; color:${tagTextColor};">${p.id + 1}</span>
+        <span class="player-name-text">${p.name}</span>
       </div>
-      <div class="player-status-info">
-        ${p.score} 点
+      <div class="player-row-bottom">
+        <div class="player-meta-left">
+          <span class="pos-pill">${pLoc.pos}番</span>
+          ${tagsHtml}
+        </div>
+        <div class="player-status-info">${p.score} 点</div>
       </div>
     `;
     statusContainer.appendChild(row);
@@ -2672,14 +2931,21 @@ function resetGame() {
 
 function resetGameLocal() {
   actionSessionId++;
+  clearPostRollCooldown();
   clearBoardStageTimer();
   setBoardPostControlsVisible(false);
   setGazeInputActive(false);
   detachRoomListener();
 
+  closeSyncModal();
   syncEnabled = false;
   currentRoomCode = '';
   updateSyncStatusBadge();
+  try {
+    if (window.location.search && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  } catch (e) {}
 
   isMoving = false;
   isDiceRolling = false;
@@ -2711,7 +2977,8 @@ function resetGameLocal() {
 
   document.getElementById('turn-instruction').innerText = 'ゲーム準備中';
   document.getElementById('player-status-list').innerHTML = '';
-  document.getElementById('game-log').innerHTML = '';
+  const gameLogEl = document.getElementById('game-log');
+  if (gameLogEl) gameLogEl.innerHTML = '';
 
   renderDiceSlots();
 

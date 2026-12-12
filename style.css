@@ -2673,3 +2673,560 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   border: 2px solid #ffffff !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42) !important;
 }
+
+
+/* =========================================================
+ * v18: 途中ルーム作成 ＆ 参加用QRコードモーダル
+ * ========================================================= */
+.sync-modal-overlay {
+  z-index: 3800 !important;
+}
+
+.sync-modal-card {
+  max-width: 400px !important;
+  text-align: center;
+}
+
+.sync-modal-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.sync-modal-section .room-code-row {
+  width: 100%;
+}
+
+.sync-modal-lead {
+  font-size: 0.88rem;
+  color: #475569;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: left;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.qr-room-number-box {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  background: #f0f9ff;
+  border: 2px solid #0284c7;
+  border-radius: 14px;
+  padding: 6px 22px;
+}
+
+.qr-room-number-label {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #0369a1;
+}
+
+.qr-room-number-value {
+  font-size: 2.1rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #0f172a;
+}
+
+.qr-code-container {
+  width: 228px;
+  height: 228px;
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 16px;
+  padding: 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+
+.qr-code-container img,
+.qr-code-container svg {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.qr-hint-text {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #334155;
+  line-height: 1.35;
+}
+
+.qr-role-option {
+  width: 100%;
+  justify-content: center;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.82rem !important;
+}
+
+.qr-actions-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 8px;
+}
+
+.btn-copy-url {
+  padding: 11px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn-copy-url:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+.btn-qr-done {
+  padding: 11px 10px !important;
+  font-size: 0.96rem !important;
+}
+
+.btn-modal-close {
+  width: 100%;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-modal-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.sync-badge:hover {
+  filter: brightness(0.95);
+  transform: translateY(-1px);
+}
+
+
+/* =========================================================
+ * v19: 盤面拡大(1120px) / スリム右パネル(280px・2行スコア・ログ廃止)
+ *      中央サイコロ左右に「やり直し」「次へ」配置（3個目縮小＆1秒誤連打ロック）
+ * ========================================================= */
+
+/* 全体の横配分：左の盤面を+80px拡大し、右パネルをスリム化 */
+.game-layout {
+  grid-template-columns: 1120px 280px !important;
+  gap: 16px !important;
+  padding: 6px 12px !important;
+}
+
+.side-panel {
+  height: 768px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+}
+
+.turn-card {
+  flex-shrink: 0;
+  padding: 11px 12px !important;
+}
+
+.turn-header {
+  gap: 6px;
+  flex-wrap: nowrap;
+  margin-bottom: 6px !important;
+}
+
+.turn-label {
+  flex-shrink: 0;
+  font-size: 0.8rem !important;
+}
+
+.player-pill {
+  font-size: 0.86rem !important;
+  padding: 4px 11px !important;
+  max-width: 205px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-instruction {
+  font-size: 0.82rem !important;
+  min-height: 2.5em !important;
+  margin-bottom: 0 !important;
+  line-height: 1.38 !important;
+}
+
+/* スコアボード：ログ廃止分の縦スペースをフル活用して10人全員スクロールなし表示 */
+.scoreboard-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 11px 10px 10px !important;
+}
+
+.scoreboard-card h3 {
+  flex-shrink: 0;
+  margin-bottom: 7px !important;
+  padding-left: 2px;
+  font-size: 0.86rem !important;
+}
+
+.player-status-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none !important;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  padding-right: 1px;
+}
+
+/* 2行構成のプレイヤーカード */
+.player-status-row {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: center !important;
+  gap: 3px;
+  padding: 6px 10px !important;
+  border-radius: 10px !important;
+  flex-shrink: 0;
+}
+
+.player-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.player-num-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.76rem;
+  font-weight: 900;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+}
+
+.player-name-text {
+  font-size: 1.02rem;
+  font-weight: 900;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+.player-row-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-left: 32px;
+}
+
+.player-meta-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.pos-pill {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #334155;
+  background: #e2e8f0;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+.player-status-row.active .pos-pill {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.player-row-bottom .status-tag {
+  font-size: 0.68rem !important;
+  padding: 1px 6px !important;
+  white-space: nowrap;
+}
+
+.player-row-bottom .player-status-info {
+  font-size: 1.08rem !important;
+  font-weight: 900 !important;
+  padding-left: 4px !important;
+  line-height: 1.1;
+}
+
+/* 人数に応じた自動サイズ調整（少人数は特大、9〜10人でもスクロールなし） */
+.player-status-list.count-few {
+  gap: 10px;
+}
+.player-status-list.count-few .player-status-row {
+  padding: 12px 12px !important;
+  gap: 6px;
+}
+.player-status-list.count-few .player-num-dot {
+  width: 30px;
+  height: 30px;
+  font-size: 0.92rem;
+}
+.player-status-list.count-few .player-name-text {
+  font-size: 1.24rem;
+}
+.player-status-list.count-few .player-row-bottom {
+  padding-left: 38px;
+}
+.player-status-list.count-few .pos-pill {
+  font-size: 0.84rem;
+  padding: 2px 9px;
+}
+.player-status-list.count-few .status-tag {
+  font-size: 0.76rem !important;
+  padding: 2px 8px !important;
+}
+.player-status-list.count-few .player-status-info {
+  font-size: 1.32rem !important;
+}
+
+.player-status-list.count-mid {
+  gap: 8px;
+}
+.player-status-list.count-mid .player-status-row {
+  padding: 9px 11px !important;
+  gap: 4px;
+}
+.player-status-list.count-mid .player-num-dot {
+  width: 26px;
+  height: 26px;
+  font-size: 0.82rem;
+}
+.player-status-list.count-mid .player-name-text {
+  font-size: 1.12rem;
+}
+.player-status-list.count-mid .player-row-bottom {
+  padding-left: 34px;
+}
+.player-status-list.count-mid .player-status-info {
+  font-size: 1.18rem !important;
+}
+
+.player-status-list.count-many {
+  gap: 6px;
+}
+.player-status-list.count-many .player-status-row {
+  padding: 6px 10px !important;
+  gap: 3px;
+}
+.player-status-list.count-many .player-num-dot {
+  width: 24px;
+  height: 24px;
+  font-size: 0.76rem;
+}
+.player-status-list.count-many .player-name-text {
+  font-size: 1.0rem;
+}
+.player-status-list.count-many .player-status-info {
+  font-size: 1.06rem !important;
+}
+
+.player-status-list.count-max {
+  gap: 4px;
+}
+.player-status-list.count-max .player-status-row {
+  padding: 4px 9px !important;
+  gap: 2px;
+  border-radius: 8px !important;
+}
+.player-status-list.count-max .player-num-dot {
+  width: 21px;
+  height: 21px;
+  font-size: 0.7rem;
+  border-width: 1.5px;
+}
+.player-status-list.count-max .player-name-text {
+  font-size: 0.9rem;
+}
+.player-status-list.count-max .player-row-bottom {
+  padding-left: 29px;
+}
+.player-status-list.count-max .pos-pill {
+  font-size: 0.68rem;
+  padding: 0px 6px;
+}
+.player-status-list.count-max .status-tag {
+  font-size: 0.62rem !important;
+  padding: 0px 5px !important;
+}
+.player-status-list.count-max .player-status-info {
+  font-size: 0.95rem !important;
+}
+
+/* 広がった盤面（1120px）に合わせ、8番・13番内側スパン609pxより余裕を持って収める */
+.board-main-stage {
+  top: 56% !important;
+  width: 576px !important;
+  max-width: 68% !important;
+}
+
+/* 中央サイコロ行：左「やり直し」・中央サイコロ・右「次へ」 */
+.center-dice-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 6px 0 2px;
+  min-height: 112px;
+}
+
+.center-dice-row .center-dice-slots {
+  padding: 0 !important;
+  min-height: 0 !important;
+  gap: 18px !important;
+  flex-shrink: 0;
+}
+
+/* 「仮」バッジ（右にはみ出す丸ラベル）が右の「次へ」ボタンに当たらない余白 */
+.center-dice-row.has-post-controls .center-dice-slots {
+  padding-right: 12px !important;
+  padding-left: 4px !important;
+}
+
+/* 2個目＋ボタン表示時のバランス */
+.center-dice-row.has-post-controls.has-2-dices {
+  gap: 14px;
+}
+.center-dice-row.has-post-controls.has-2-dices .center-dice-slots {
+  gap: 16px !important;
+}
+
+/* 3個目表示時はサイコロを少し縮小して左右ボタンと余裕をもって収める */
+.center-dice-row.has-3-dices {
+  gap: 12px;
+}
+.center-dice-row.has-3-dices .center-dice-slots {
+  gap: 12px !important;
+  padding-right: 10px !important;
+  padding-left: 2px !important;
+}
+.center-dice-row.has-3-dices .dice.center-dice {
+  width: 78px !important;
+  height: 78px !important;
+  font-size: 3.0rem !important;
+  border-radius: 17px !important;
+}
+.center-dice-row.has-3-dices .dice.center-dice.rolling-slot {
+  font-size: 2.55rem !important;
+}
+.center-dice-row.has-3-dices .dice.center-dice.tentative-dice::after,
+.center-dice-row.has-3-dices .dice.center-dice.tentative-burst::after {
+  top: -11px;
+  right: -11px;
+  width: 27px;
+  height: 27px;
+  font-size: 0.78rem;
+}
+
+/* 縦2行コンパクト「やり直し」「次へ」ボタン */
+.btn-center-post {
+  width: 104px;
+  height: 86px;
+  flex-shrink: 0;
+  border-radius: 18px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.12s, filter 0.15s, opacity 0.18s;
+  animation: fadeIn 0.18s ease-out;
+}
+
+.center-dice-row.has-3-dices .btn-center-post {
+  width: 96px;
+  height: 78px;
+  border-radius: 16px;
+}
+
+.btn-center-post-icon {
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.btn-center-post-label {
+  font-size: 0.96rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.btn-center-redo {
+  border: 2.5px solid #fecaca;
+  background: linear-gradient(145deg, #ef4444, #dc2626);
+  box-shadow: 0 5px 14px rgba(239, 68, 68, 0.4);
+}
+.btn-center-redo:hover:not(.post-locked) {
+  filter: brightness(1.08);
+  transform: scale(1.04);
+}
+.btn-center-redo:active:not(.post-locked) {
+  transform: scale(0.96);
+}
+
+.btn-center-next {
+  border: 2.5px solid #a7f3d0;
+  background: linear-gradient(145deg, #10b981, #059669);
+  box-shadow: 0 5px 14px rgba(16, 185, 129, 0.45);
+}
+.btn-center-next:hover:not(.post-locked) {
+  filter: brightness(1.08);
+  transform: scale(1.04);
+}
+.btn-center-next:active:not(.post-locked) {
+  transform: scale(0.96);
+}
+
+/* 出目確定直後の1.0秒 誤連打ロック状態（通常モード・コントロール専用機共通） */
+.btn-center-post.post-locked,
+.btn-dice-redo.post-locked,
+.btn-dice-next.post-locked {
+  opacity: 0.48 !important;
+  filter: grayscale(0.35) !important;
+  cursor: wait !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
