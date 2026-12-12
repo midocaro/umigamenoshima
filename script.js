@@ -660,7 +660,14 @@ function restoreFromSnapshot(snap) {
   if (!snap) return;
   setGazeInputActive(false);
 
-  players = snap.players || [];
+  const rawPlayers = Array.isArray(snap.players)
+    ? snap.players
+    : (snap.players ? Object.values(snap.players) : []);
+  players = rawPlayers.map(p => ({
+    ...p,
+    eggs: Array.isArray(p.eggs) ? [...p.eggs] : [],
+    score: typeof p.score === 'number' ? p.score : 0
+  }));
   const rawBoard = snap.board || {};
   board = Array.from({ length: BOARD_SIZE }, (_, idx) => {
     const cellArr = rawBoard[idx];
@@ -2843,47 +2850,58 @@ async function executeStepMovementLocal(movingPlayerId, totalSteps, fromChoice =
   renderDiceSlots();
   showBoardStageDice(`${mDot}🐢 ${totalSteps}マス移動中…`);
 
-  const loc = findTurtleLocation(movingPlayerId);
-  let curPos = loc.pos;
-  const movingGroup = board[loc.pos].splice(loc.indexInStack);
+  try {
+    const loc = findTurtleLocation(movingPlayerId);
+    let curPos = loc.pos;
+    const movingGroup = board[loc.pos].splice(loc.indexInStack);
 
-  for (let step = 1; step <= totalSteps; step++) {
-    if (mySession !== actionSessionId) return;
-    const nextPos = (curPos + 1) % BOARD_SIZE;
-    board[nextPos].push(...movingGroup);
+    for (let step = 1; step <= totalSteps; step++) {
+      if (mySession !== actionSessionId) return;
+      const nextPos = (curPos + 1) % BOARD_SIZE;
+      board[nextPos].push(...movingGroup);
+      renderBoard();
+      soundMoveStep();
+
+      if (nextPos === 0) {
+        awardLapBonus(movingGroup);
+      }
+
+      curPos = nextPos;
+      await new Promise(resolve => setTimeout(resolve, 220));
+      if (mySession !== actionSessionId) return;
+
+      if (step < totalSteps) {
+        const stackLen = board[curPos].length;
+        board[curPos].splice(stackLen - movingGroup.length, movingGroup.length);
+      }
+    }
+
+    const names = movingGroup.map(id => getFullDisplayName(players[id])).join(' と ');
+    addLog(`🐢 ${names} が ${totalSteps} マス進み [${curPos}番マス] に到着しました。`);
+
+    clearTargetHighlight();
+    isMoving = false;
+    endTurn();
+  } catch (err) {
+    console.error('Movement error:', err);
+    isMoving = false;
     renderBoard();
-    soundMoveStep();
-
-    if (nextPos === 0) {
-      awardLapBonus(movingGroup);
-    }
-
-    curPos = nextPos;
-    await new Promise(resolve => setTimeout(resolve, 220));
-    if (mySession !== actionSessionId) return;
-
-    if (step < totalSteps) {
-      const stackLen = board[curPos].length;
-      board[curPos].splice(stackLen - movingGroup.length, movingGroup.length);
-    }
+    updateUI();
   }
-
-  const names = movingGroup.map(id => getFullDisplayName(players[id])).join(' と ');
-  addLog(`🐢 ${names} が ${totalSteps} マス進み [${curPos}番マス] に到着しました。`);
-
-  clearTargetHighlight();
-  isMoving = false;
-  endTurn();
 }
 
 function awardLapBonus(movingGroup) {
-  if (currentEggCard === null) return;
+  if (currentEggCard === null || !Array.isArray(movingGroup) || movingGroup.length === 0) return;
 
   const topPlayerId = movingGroup[movingGroup.length - 1];
   const winner = players[topPlayerId];
+  if (!winner) return;
 
+  if (!Array.isArray(winner.eggs)) {
+    winner.eggs = [];
+  }
   winner.eggs.push(currentEggCard);
-  winner.score += currentEggCard;
+  winner.score = (typeof winner.score === 'number' ? winner.score : 0) + currentEggCard;
   soundEggGet();
 
   addLog(`🥚 産卵場を通過！ 一番上にいた【${getFullDisplayName(winner)}】が卵カード (${currentEggCard}点) を獲得！`);
@@ -2891,7 +2909,12 @@ function awardLapBonus(movingGroup) {
   if (eggDeck.length > 0) {
     drawNextEggCard();
   } else {
-    setTimeout(() => finishGameLocal(), 1000);
+    const mySession = actionSessionId;
+    setTimeout(() => {
+      if (mySession === actionSessionId) {
+        finishGameLocal();
+      }
+    }, 1000);
   }
 }
 
@@ -2945,7 +2968,7 @@ function finishGameLocal() {
       </div>
       <div>
         <strong style="color:var(--accent-gold); font-size:1.1rem;">${p.score}点</strong>
-        <span style="font-size:0.75rem; color:var(--text-sub);">(${p.eggs.length}枚)</span>
+        <span style="font-size:0.75rem; color:var(--text-sub);">(${Array.isArray(p.eggs) ? p.eggs.length : 0}枚)</span>
       </div>
     `;
     rankingEl.appendChild(row);
