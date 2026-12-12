@@ -1953,6 +1953,14 @@ function setPlayerCount(num) {
   }
 }
 
+function shuffleArray(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+  return array;
+}
+
 async function startGame() {
   initAudio();
   setGazeInputActive(false);
@@ -1984,24 +1992,35 @@ async function startGame() {
   }
 
   const count = document.querySelectorAll('.name-input-group').length;
-  players = [];
-  board = Array.from({ length: BOARD_SIZE }, () => []);
-
+  const entries = [];
   for (let i = 0; i < count; i++) {
     const inputVal = document.getElementById(`p-name-${i}`).value.trim();
     const playerName = inputVal || `プレイヤー${i + 1}`;
-    players.push({
-      id: i,
+    entries.push({
       colorLabel: PLAYER_COLORS[i].label,
       name: playerName,
-      color: PLAYER_COLORS[i].hex,
+      color: PLAYER_COLORS[i].hex
+    });
+  }
+
+  // Fisher-Yatesシャッフルでカメの上下・手番順・右側スコア表示順を一括シャッフル
+  shuffleArray(entries);
+
+  players = [];
+  board = Array.from({ length: BOARD_SIZE }, () => []);
+  entries.forEach((entry, i) => {
+    players.push({
+      id: i,
+      colorLabel: entry.colorLabel,
+      name: entry.name,
+      color: entry.color,
       eggs: [],
       score: 0
     });
     board[0].push(i);
-  }
+  });
 
-  eggDeck = [...INITIAL_DECK].sort(() => Math.random() - 0.5);
+  eggDeck = shuffleArray([...INITIAL_DECK]);
   drawNextEggCard();
 
   activePlayerIndex = 0;
