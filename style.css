@@ -2420,3 +2420,73 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   border-radius: 14px;
   line-height: 1.3;
 }
+
+
+/* =========================================================
+ * v16: 中央パネルを微縮小＆少し上寄せ（8番・13番マスとの被り解消）
+ * ========================================================= */
+.board-main-stage {
+  top: 56% !important;
+  width: 530px !important;
+  max-width: 66% !important;
+}
+
+.board-stage-panel {
+  padding: 14px 18px 16px !important;
+  gap: 10px !important;
+  border-radius: 22px !important;
+}
+
+.board-stage-header {
+  font-size: 1.02rem !important;
+  padding: 5px 18px !important;
+}
+
+.board-stage-choice-grid {
+  gap: 14px !important;
+}
+
+.board-choice-card {
+  padding: 15px 10px !important;
+  border-radius: 18px !important;
+}
+
+.board-choice-card-icon {
+  font-size: 2.7rem !important;
+}
+
+.board-choice-card-title {
+  font-size: 1.35rem !important;
+}
+
+.board-choice-card-sub {
+  font-size: 0.86rem !important;
+  padding: 3px 12px !important;
+}
+
+.board-stage-choice-footer {
+  font-size: 0.95rem !important;
+  padding: 4px 14px !important;
+}
+
+.center-dice-slots {
+  gap: 20px !important;
+  padding: 4px 0 !important;
+  min-height: 108px !important;
+}
+
+.dice.center-dice {
+  width: 96px !important;
+  height: 96px !important;
+  font-size: 3.6rem !important;
+  border-radius: 20px !important;
+}
+
+.dice.center-dice.rolling-slot {
+  font-size: 3.1rem !important;
+}
+
+.center-dice-calc {
+  font-size: 1.32rem !important;
+  padding: 6px 20px !important;
+}
