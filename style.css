@@ -1959,3 +1959,191 @@ body.hide-gaze-gauge .gaze-gauge-wrap {
   max-width: 92vw;
   text-align: center;
 }
+
+
+/* =========================================================
+ * v14: 盤面側の仮出目表示・転がり演出・行き先仮点滅・選択テロップ
+ * ========================================================= */
+.dice {
+  position: relative;
+}
+
+/* サイコロ転がり中の盤面スロット演出 */
+.dice.rolling-slot {
+  background: #e0f2fe;
+  border: 2.5px dashed #0284c7;
+  font-size: 1.55rem;
+  animation: slotDiceShake 0.22s infinite alternate ease-in-out;
+}
+
+@keyframes slotDiceShake {
+  0% { transform: scale(0.95) rotate(-14deg); }
+  100% { transform: scale(1.1) rotate(14deg); }
+}
+
+/* 確定前（次へ待ち）の仮出目スロット */
+.dice.tentative-dice {
+  background: #fef9c3;
+  border: 3px dashed #f59e0b;
+  color: #92400e;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.55);
+  animation: tentativePulse 0.9s infinite alternate ease-in-out;
+}
+
+.dice.tentative-dice::after {
+  content: '仮';
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 900;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* 確定前（次へ待ち）のバースト予定スロット */
+.dice.tentative-burst {
+  background: #fee2e2;
+  border: 3px dashed #ef4444;
+  color: #b91c1c;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.6);
+  animation: tentativePulse 0.7s infinite alternate ease-in-out;
+}
+
+.dice.tentative-burst::after {
+  content: '仮';
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 900;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+@keyframes tentativePulse {
+  0% { transform: scale(1); }
+  100% { transform: scale(1.07); }
+}
+
+.calc-tentative {
+  color: #b45309;
+  font-weight: 900;
+}
+
+.calc-tentative-burst {
+  color: #dc2626;
+  font-weight: 900;
+}
+
+/* 行き先マスの「仮」点滅アニメーション */
+.cell.target-pulse.target-tentative {
+  border-style: dashed;
+  animation: targetTentativeGlow 0.8s infinite alternate ease-in-out;
+}
+
+@keyframes targetTentativeGlow {
+  0% {
+    transform: scale(1);
+    border-color: #eab308;
+    box-shadow: 0 0 8px rgba(234, 179, 8, 0.75);
+    background-color: #fef9c3;
+    color: #854d0e;
+  }
+  100% {
+    transform: scale(1.18);
+    border-color: #f97316;
+    box-shadow: 0 0 22px 7px rgba(250, 204, 21, 0.8);
+    background-color: #fde68a;
+    color: #78350f;
+  }
+}
+
+/* 右パネル内の選択ステータス強調 */
+.choice-status-roll {
+  display: inline-block;
+  color: #1d4ed8;
+  font-weight: 900;
+}
+
+.choice-status-move {
+  display: inline-block;
+  color: #047857;
+  font-weight: 900;
+}
+
+/* 盤面中央の大きな一時テロップ（青：振る / 緑：進む） */
+.board-choice-telop {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 220;
+  pointer-events: none;
+  min-width: 440px;
+  max-width: 90%;
+  padding: 26px 52px;
+  border-radius: 28px;
+  border: 5px solid rgba(255, 255, 255, 0.96);
+  text-align: center;
+  color: #ffffff;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), 0 0 0 6px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  animation: boardTelopPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.board-choice-telop.telop-roll {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.96) 0%, rgba(29, 78, 216, 0.96) 100%);
+}
+
+.board-choice-telop.telop-move {
+  background: linear-gradient(135deg, rgba(5, 150, 105, 0.96) 0%, rgba(4, 120, 87, 0.96) 100%);
+}
+
+.board-choice-telop-main {
+  font-size: 2.75rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.board-choice-telop-sub {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.32);
+  padding: 5px 22px;
+  border-radius: 9999px;
+}
+
+@keyframes boardTelopPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.76);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}

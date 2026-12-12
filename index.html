@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 
@@ -260,6 +260,11 @@
           </div>
           <!-- 21個のマス目はJavaScriptで動的生成 -->
         </div>
+        <!-- 盤面中央の選択通知テロップ（青：サイコロを振る / 緑：移動する） -->
+        <div id="board-choice-telop" class="board-choice-telop hidden" aria-live="polite">
+          <div id="board-choice-telop-main" class="board-choice-telop-main">🎲 サイコロを振る！</div>
+          <div id="board-choice-telop-sub" class="board-choice-telop-sub">1個目</div>
+        </div>
       </div>
 
       <!-- 右側：操作パネル ＆ スコアボード -->
@@ -322,6 +327,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=13"></script>
+  <script src="script.js?v=14"></script>
 </body>
 </html>
