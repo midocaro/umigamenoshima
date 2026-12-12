@@ -6,6 +6,9 @@ const GAZE_DURATION_MS = 2000; // 視線決定時間（2秒）
 const TOUCH_COOLDOWN_MS = 1000; // 連続タッチ防止クールダウン（1.0秒）
 const AUTO_CALIB_DURATION_MS = 500; // 顔検出直後の自動正面合わせ時間（0.5秒）
 const FACE_LOST_RECALIB_MS = 800; // 顔がこの時間以上外れたら再検出時に自動で正面合わせ
+const GAZE_LR_THRESHOLD = 0.09; // 左右判定のしきい値（曖昧な視線・顔向き対応）
+const GAZE_SLIDER_FULL_SCALE = 0.30; // 矢印スライダーのフルスケール（±0.09が中央から±13.2%）
+const GAZE_SEESAW_FULL_SCALE = 0.32; // シーソー演出が最大になる傾き量
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyC32nLj-aZCONCYq9Rlz7HoQB-o4pvVyko",
@@ -856,6 +859,11 @@ function soundModeSwitch(isGaze) {
   }
 }
 
+function soundCalibStart() {
+  initAudio();
+  playTone(659.25, 'sine', 0.07, 0);
+}
+
 function soundCalibDone() {
   initAudio();
   playTone(783.99, 'sine', 0.07, 0);
@@ -1056,13 +1064,232 @@ function beginAutoCalibration(playSound = false) {
   updateGazeVisualState();
 }
 
+function resetChoiceSeesaw() {
+  const leftPane = document.getElementById('choice-left');
+  const rightPane = document.getElementById('choice-right');
+  [leftPane, rightPane].forEach(pane => {
+    if (!pane) return;
+    pane.style.transform = '';
+    pane.style.opacity = '';
+    pane.style.filter = '';
+    pane.style.zIndex = '';
+  });
+}
+
+function updateChoiceSeesaw(score, faceDetected) {
+  const choiceScreen = document.getElementById('choice-screen');
+  const choiceVisible = choiceScreen && !choiceScreen.classList.contains('hidden');
+  if (!gazeInputActive || autoCalibState !== 'done' || !choiceVisible || !faceDetected) {
+    resetChoiceSeesaw();
+    return;
+  }
+
+  const leftPane = document.getElementById('choice-left');
+  const rightPane = document.getElementById('choice-right');
+  if (!leftPane || !rightPane) return;
+
+  const leftDisabled = leftPane.classList.contains('disabled');
+  const rightDisabled = rightPane.classList.contains('disabled');
+
+  const lean = Math.max(-1, Math.min(1, score / GAZE_SEESAW_FULL_SCALE));
+  const strength = Math.abs(lean);
+
+  if (strength < 0.08) {
+    resetChoiceSeesaw();
+    return;
+  }
+
+  if (lean < 0 && !leftDisabled) {
+    const grow = 1 + 0.055 * strength;
+    const bright = 1 + 0.14 * strength;
+    leftPane.style.transform = `scale(${grow.toFixed(3)})`;
+    leftPane.style.opacity = '1';
+    leftPane.style.filter = `brightness(${bright.toFixed(3)})`;
+    leftPane.style.zIndex = '5';
+
+    if (!rightDisabled) {
+      const shrink = 1 - 0.055 * strength;
+      const dimOp = 1 - 0.36 * strength;
+      const dimBr = 1 - 0.22 * strength;
+      const dimSat = 1 - 0.35 * strength;
+      rightPane.style.transform = `scale(${shrink.toFixed(3)})`;
+      rightPane.style.opacity = dimOp.toFixed(3);
+      rightPane.style.filter = `brightness(${dimBr.toFixed(3)}) saturate(${dimSat.toFixed(3)})`;
+      rightPane.style.zIndex = '1';
+    } else {
+      rightPane.style.transform = '';
+      rightPane.style.opacity = '';
+      rightPane.style.filter = '';
+      rightPane.style.zIndex = '';
+    }
+  } else if (lean > 0 && !rightDisabled) {
+    const grow = 1 + 0.055 * strength;
+    const bright = 1 + 0.14 * strength;
+    rightPane.style.transform = `scale(${grow.toFixed(3)})`;
+    rightPane.style.opacity = '1';
+    rightPane.style.filter = `brightness(${bright.toFixed(3)})`;
+    rightPane.style.zIndex = '5';
+
+    if (!leftDisabled) {
+      const shrink = 1 - 0.055 * strength;
+      const dimOp = 1 - 0.36 * strength;
+      const dimBr = 1 - 0.22 * strength;
+      const dimSat = 1 - 0.35 * strength;
+      leftPane.style.transform = `scale(${shrink.toFixed(3)})`;
+      leftPane.style.opacity = dimOp.toFixed(3);
+      leftPane.style.filter = `brightness(${dimBr.toFixed(3)}) saturate(${dimSat.toFixed(3)})`;
+      leftPane.style.zIndex = '1';
+    } else {
+      leftPane.style.transform = '';
+      leftPane.style.opacity = '';
+      leftPane.style.filter = '';
+      leftPane.style.zIndex = '';
+    }
+  } else {
+    resetChoiceSeesaw();
+  }
+}
+
+function setFocusTargetProgress(ratio) {
+  const ring = document.getElementById('gaze-focus-ring');
+  if (!ring) return;
+  const clamped = Math.max(0, Math.min(1, ratio));
+  ring.style.setProperty('--calib-deg', `${(clamped * 360).toFixed(1)}deg`);
+}
+
+function updateGazeSliders(score, faceDetected, direction) {
+  const isWaiting = gazeInputActive && autoCalibState === 'waiting';
+  const isSampling = gazeInputActive && autoCalibState === 'sampling';
+  const isCalibrating = isWaiting || isSampling;
+
+  const ratio = Math.max(-1, Math.min(1, score / GAZE_SLIDER_FULL_SCALE));
+  const offsetPct = ratio * 44; // 6% .. 94%
+  const dotPct = isCalibrating || !faceDetected ? 50 : 50 + offsetPct;
+  const fillLeft = offsetPct < 0 ? 50 + offsetPct : 50;
+  const fillWidth = isCalibrating || !faceDetected ? 0 : Math.abs(offsetPct);
+
+  // 選択画面スライダー
+  const cWrap = document.getElementById('choice-gaze-slider-wrap');
+  if (cWrap) {
+    cWrap.classList.toggle('hidden', !gazeInputActive);
+    const cDot = document.getElementById('choice-slider-dot');
+    const cFill = document.getElementById('choice-slider-fill');
+    const cArrowL = document.getElementById('choice-slider-arrow-left');
+    const cArrowR = document.getElementById('choice-slider-arrow-right');
+    const cStatus = document.getElementById('choice-slider-status');
+
+    const leftDisabled = document.getElementById('choice-left')?.classList.contains('disabled');
+    const rightDisabled = document.getElementById('choice-right')?.classList.contains('disabled');
+    const trigLeft = !isCalibrating && faceDetected && direction === 'left' && !leftDisabled;
+    const trigRight = !isCalibrating && faceDetected && direction === 'right' && !rightDisabled;
+    const triggered = trigLeft || trigRight;
+
+    cWrap.classList.toggle('is-triggered', triggered);
+    cWrap.classList.toggle('is-calib', isCalibrating);
+
+    cArrowL?.classList.toggle('is-active', trigLeft);
+    cArrowR?.classList.toggle('is-active', trigRight);
+    cArrowL?.classList.toggle('is-disabled', Boolean(leftDisabled));
+    cArrowR?.classList.toggle('is-disabled', Boolean(rightDisabled));
+
+    if (cDot) {
+      cDot.style.left = `${dotPct}%`;
+      cDot.classList.remove('state-lost', 'state-calib', 'state-triggered', 'state-ok');
+      if (isCalibrating) {
+        cDot.classList.add('state-calib');
+      } else if (!faceDetected) {
+        cDot.classList.add('state-lost');
+      } else if (triggered) {
+        cDot.classList.add('state-triggered');
+      }
+    }
+
+    if (cFill) {
+      cFill.style.left = `${fillLeft}%`;
+      cFill.style.width = `${fillWidth}%`;
+      cFill.classList.remove('fill-left', 'fill-right', 'fill-locked');
+      if (triggered) {
+        cFill.classList.add('fill-locked');
+      } else if (offsetPct < 0) {
+        cFill.classList.add('fill-left');
+      } else if (offsetPct > 0) {
+        cFill.classList.add('fill-right');
+      }
+    }
+
+    if (cStatus) {
+      if (isWaiting) {
+        cStatus.innerText = '顔を探しています…';
+      } else if (isSampling) {
+        cStatus.innerText = '正面合わせ中…';
+      } else if (!faceDetected) {
+        cStatus.innerText = '顔が外れました';
+      } else if (trigLeft) {
+        cStatus.innerText = '◀ 左を注視中';
+      } else if (trigRight) {
+        cStatus.innerText = '右を注視中 ▶';
+      } else {
+        cStatus.innerText = '● まんなか';
+      }
+    }
+  }
+
+  // ダイス画面ミニスライダー（ロール中・次へ待ち中は非表示）
+  const dWrap = document.getElementById('dice-gaze-slider-wrap');
+  if (dWrap) {
+    const showDiceSlider = gazeInputActive && !isDiceRolling && !isAwaitingPostRoll;
+    dWrap.classList.toggle('hidden', !showDiceSlider);
+    const dDot = document.getElementById('dice-slider-dot');
+    const dFill = document.getElementById('dice-slider-fill');
+    const dStatus = document.getElementById('dice-slider-status');
+
+    dWrap.classList.toggle('is-triggered', !isCalibrating && faceDetected);
+    dWrap.classList.toggle('is-calib', isCalibrating);
+
+    if (dDot) {
+      dDot.style.left = `${dotPct}%`;
+      dDot.classList.remove('state-lost', 'state-calib', 'state-triggered', 'state-ok');
+      if (isCalibrating) {
+        dDot.classList.add('state-calib');
+      } else if (!faceDetected) {
+        dDot.classList.add('state-lost');
+      } else {
+        dDot.classList.add('state-ok');
+      }
+    }
+
+    if (dFill) {
+      dFill.style.left = `${fillLeft}%`;
+      dFill.style.width = `${fillWidth}%`;
+      dFill.classList.remove('fill-left', 'fill-right', 'fill-locked');
+      if (!isCalibrating && faceDetected) {
+        dFill.classList.add('fill-right');
+      }
+    }
+
+    if (dStatus) {
+      if (isWaiting) {
+        dStatus.innerText = '顔を探しています…';
+      } else if (isSampling) {
+        dStatus.innerText = '正面合わせ中…';
+      } else if (!faceDetected) {
+        dStatus.innerText = '顔が外れました';
+      } else {
+        dStatus.innerText = '✅ 顔を認識中';
+      }
+    }
+  }
+}
+
 function updateGazeVisualState() {
   const choiceScreen = document.getElementById('choice-screen');
   const diceScreen = document.getElementById('dice-screen');
   const monitor = document.getElementById('camera-monitor');
   const camStatus = document.getElementById('camera-status-text');
   const camDot = document.getElementById('camera-gaze-dot');
-  const toast = document.getElementById('gaze-calib-toast');
+  const focusTarget = document.getElementById('gaze-focus-target');
+  const focusLabel = document.getElementById('gaze-focus-label');
+  const focusSub = document.getElementById('gaze-focus-sub');
 
   const isWaiting = gazeInputActive && autoCalibState === 'waiting';
   const isSampling = gazeInputActive && autoCalibState === 'sampling';
@@ -1072,6 +1299,10 @@ function updateGazeVisualState() {
   diceScreen?.classList.toggle('gaze-active', gazeInputActive && !isCalibrating);
   choiceScreen?.classList.toggle('gaze-calibrating', isCalibrating);
   diceScreen?.classList.toggle('gaze-calibrating', isCalibrating);
+
+  if (!gazeInputActive || isCalibrating) {
+    resetChoiceSeesaw();
+  }
 
   if (monitor) {
     monitor.classList.toggle('is-active', gazeInputActive && !isCalibrating);
@@ -1092,17 +1323,31 @@ function updateGazeVisualState() {
     camDot.style.left = '50%';
   }
 
+  // 中央の注目アニメーション（waiting / sampling 中にカメ＆的を表示して自然と視線を集める）
   const anyOverlayVisible =
     (choiceScreen && !choiceScreen.classList.contains('hidden')) ||
     (diceScreen && !diceScreen.classList.contains('hidden'));
-  if (toast) {
-    if (isSampling && anyOverlayVisible && !isDiceRolling && !isAwaitingPostRoll) {
-      toast.innerText = '🎯 まっすぐ見てね（正面合わせ中…）';
-      toast.classList.remove('hidden');
+  if (focusTarget) {
+    if (isCalibrating && anyOverlayVisible && !isDiceRolling && !isAwaitingPostRoll) {
+      focusTarget.classList.remove('hidden');
+      focusTarget.classList.toggle('is-waiting', isWaiting);
+      focusTarget.classList.toggle('is-sampling', isSampling);
+      if (isWaiting) {
+        setFocusTargetProgress(0);
+        if (focusLabel) focusLabel.innerText = 'ここを見てね';
+        if (focusSub) focusSub.innerText = '顔が映ると自動で正面合わせします';
+      } else {
+        if (focusLabel) focusLabel.innerText = 'そのまま まっすぐ！';
+        if (focusSub) focusSub.innerText = '自動で正面を合わせています…';
+      }
     } else {
-      toast.classList.add('hidden');
+      focusTarget.classList.add('hidden');
+      focusTarget.classList.remove('is-waiting', 'is-sampling');
+      setFocusTargetProgress(0);
     }
   }
+
+  updateGazeSliders(smoothedGazeScore, autoCalibState === 'done' && faceLostSince === 0, 'center');
 
   const badges = [
     document.getElementById('choice-mode-badge'),
@@ -1318,10 +1563,14 @@ function cameraDetectionLoop() {
           autoCalibState = 'sampling';
           autoCalibStartTime = nowMs;
           autoCalibSamples = [combinedRaw];
+          soundCalibStart();
           updateGazeVisualState();
+          setFocusTargetProgress(0.05);
           handleCameraGazeState(false, 'none');
         } else if (autoCalibState === 'sampling') {
           autoCalibSamples.push(combinedRaw);
+          const progress = (nowMs - autoCalibStartTime) / AUTO_CALIB_DURATION_MS;
+          setFocusTargetProgress(progress);
           if (dotEl) dotEl.style.left = '50%';
           if (nowMs - autoCalibStartTime >= AUTO_CALIB_DURATION_MS && autoCalibSamples.length >= 3) {
             gazeBaselineOffset = computeTrimmedMean(autoCalibSamples);
@@ -1336,20 +1585,24 @@ function cameraDetectionLoop() {
           const calibratedScore = Math.max(-1, Math.min(1, combinedRaw - gazeBaselineOffset));
           smoothedGazeScore = smoothedGazeScore * 0.6 + calibratedScore * 0.4;
 
-          const dotPct = Math.max(6, Math.min(94, 50 + smoothedGazeScore * 44));
+          const dotPct = Math.max(6, Math.min(94, 50 + Math.max(-1, Math.min(1, smoothedGazeScore / GAZE_SLIDER_FULL_SCALE)) * 44));
           if (dotEl) dotEl.style.left = `${dotPct}%`;
 
           // 曖昧な視線・顔の向きでも反応しやすいしきい値（±0.09）
           let direction = 'center';
-          if (smoothedGazeScore < -0.09) {
+          if (smoothedGazeScore < -GAZE_LR_THRESHOLD) {
             direction = 'left';
             if (statusEl) statusEl.innerText = '◀ 左を向いています';
-          } else if (smoothedGazeScore > 0.09) {
+          } else if (smoothedGazeScore > GAZE_LR_THRESHOLD) {
             direction = 'right';
             if (statusEl) statusEl.innerText = '右を向いています ▶';
           } else {
             if (statusEl) statusEl.innerText = '● 画面を見ています';
           }
+
+          // シーソー演出 ＆ 小さめ矢印スライダーを更新
+          updateChoiceSeesaw(smoothedGazeScore, true);
+          updateGazeSliders(smoothedGazeScore, true, direction);
 
           // 眼鏡反射でeyeBlinkが誤反応しやすいため、顔が見えていれば即OKとする
           handleCameraGazeState(true, direction);
@@ -1371,6 +1624,8 @@ function cameraDetectionLoop() {
         }
         if (statusEl) statusEl.innerText = '顔を探しています...';
         if (dotEl) dotEl.style.left = '50%';
+        updateChoiceSeesaw(0, false);
+        updateGazeSliders(0, false, 'none');
         handleCameraGazeState(false, 'none');
       }
     }
@@ -2298,6 +2553,7 @@ function triggerDiceRollLocal(rollVal) {
   const mySession = actionSessionId;
   isDiceRolling = true;
   stopGazeTracking();
+  updateGazeVisualState();
   clearBoardStageTimer();
 
   // 盤面固定端末以外では、万一閉じていたらダイス画面を開く

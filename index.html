@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </head>
 <body>
@@ -12,9 +12,19 @@
   <!-- 背景固定レイヤー -->
   <div id="bg-layer"></div>
 
-  <!-- 自動正面合わせ中インジケーター（0.5秒間のみ表示） -->
-  <div id="gaze-calib-toast" class="gaze-calib-toast hidden">
-    🎯 まっすぐ見てね（自動で正面合わせ中…）
+  <!-- 視線入力：最初の注目アニメーション（中央のカメ＆的） -->
+  <div id="gaze-focus-target" class="gaze-focus-target hidden" aria-live="polite">
+    <div class="gaze-focus-reticle">
+      <span class="gaze-focus-ripple ripple-1"></span>
+      <span class="gaze-focus-ripple ripple-2"></span>
+      <div id="gaze-focus-ring" class="gaze-focus-ring">
+        <div class="gaze-focus-core">
+          <span class="gaze-focus-turtle" aria-hidden="true">🐢</span>
+        </div>
+      </div>
+    </div>
+    <div id="gaze-focus-label" class="gaze-focus-label">ここを見てね</div>
+    <div id="gaze-focus-sub" class="gaze-focus-sub">顔が映ると自動で正面合わせします</div>
   </div>
 
   <!-- 内蔵カメラ待機モニター（カメラ待機ON時に右下表示） -->
@@ -48,6 +58,22 @@
     <!-- 大きく目立つ「指示役」表示バナー -->
     <div class="choice-role-banner-wrap">
       <div id="choice-role-banner" class="choice-role-banner">指示役は赤カメ（プレイヤー1）です</div>
+    </div>
+
+    <!-- 先生確認用：小さめの視線矢印スライダー（視線入力ON時のみ表示） -->
+    <div id="choice-gaze-slider-wrap" class="gaze-slider-wrap hidden" aria-hidden="true">
+      <div class="gaze-slider-bar">
+        <span id="choice-slider-arrow-left" class="gaze-slider-arrow arrow-left">◀</span>
+        <div class="gaze-slider-track">
+          <span class="gaze-slider-thresh thresh-left"></span>
+          <span class="gaze-slider-center-line"></span>
+          <span class="gaze-slider-thresh thresh-right"></span>
+          <div id="choice-slider-fill" class="gaze-slider-fill"></div>
+          <div id="choice-slider-dot" class="gaze-slider-dot"></div>
+        </div>
+        <span id="choice-slider-arrow-right" class="gaze-slider-arrow arrow-right">▶</span>
+      </div>
+      <span id="choice-slider-status" class="gaze-slider-status">顔を探しています…</span>
     </div>
 
     <div class="choice-split-container">
@@ -105,6 +131,20 @@
         </div>
 
         <div id="dice-screen-message" class="dice-screen-message">画面のどこかをタッチしてください！</div>
+
+        <!-- 先生確認用：ミニ視線スライダー（視線入力ON時のみ表示） -->
+        <div id="dice-gaze-slider-wrap" class="gaze-slider-wrap dice-slider-wrap hidden" aria-hidden="true">
+          <div class="gaze-slider-bar">
+            <span class="gaze-slider-arrow arrow-muted">◀</span>
+            <div class="gaze-slider-track">
+              <span class="gaze-slider-center-line"></span>
+              <div id="dice-slider-fill" class="gaze-slider-fill"></div>
+              <div id="dice-slider-dot" class="gaze-slider-dot"></div>
+            </div>
+            <span class="gaze-slider-arrow arrow-muted">▶</span>
+          </div>
+          <span id="dice-slider-status" class="gaze-slider-status">顔を探しています…</span>
+        </div>
 
         <!-- 2秒視線入力ゲージ（視線入力ON時のみ表示） -->
         <div id="dice-gaze-gauge-wrap" class="gaze-gauge-wrap dice-gauge-wrap">
@@ -400,6 +440,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=19"></script>
+  <script src="script.js?v=20"></script>
 </body>
 </html>
