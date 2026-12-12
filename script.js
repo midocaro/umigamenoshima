@@ -66,8 +66,8 @@ const MOVE_TELOP_DELAY_MS = 800; // 「移動する」テロップ表示後の�
 let touchLockedUntil = 0;
 let touchLockTimerId = null;
 
-// 表示役割（'both': 両画面同期 / 'board': 盤面固定 / 'control': コントロール固定）
-let displayRole = 'both';
+// 表示役割（'normal': 通常モード / 'control': コントロール表示専用）
+let displayRole = 'normal';
 let logicalScreen = 'board'; // 'board' | 'choice' | 'dice' | 'result'
 
 // Firebase 2台同期状態
@@ -108,21 +108,40 @@ let gazeCooldownUntil = 0;
 /* =========================================================
  * 3. 表示役割（両画面 / 盤面表示 / コントロール表示）制御
  * ========================================================= */
+function normalizeDisplayRole(role) {
+  return role === 'control' ? 'control' : 'normal';
+}
+
+function setBoardPostControlsVisible(visible) {
+  const el = document.getElementById('board-post-controls');
+  if (!el) return;
+  el.classList.toggle('hidden', !(visible && displayRole === 'normal'));
+}
+
 function setDisplayRole(role) {
-  if (!['both', 'board', 'control'].includes(role)) role = 'both';
-  displayRole = role;
+  displayRole = normalizeDisplayRole(role);
 
   try {
     localStorage.setItem('umigame_display_role', displayRole);
   } catch (e) {}
 
-  ['both', 'board', 'control'].forEach(r => {
+  ['normal', 'control'].forEach(r => {
     document.getElementById(`btn-role-${r}`)?.classList.toggle('active', r === displayRole);
   });
 
   const sel = document.getElementById('display-role-select');
   if (sel && sel.value !== displayRole) {
     sel.value = displayRole;
+  }
+
+  // 視線入力はコントロール表示専用機のみ選択可能
+  const isControl = displayRole === 'control';
+  document.getElementById('btn-camera-toggle')?.classList.toggle('hidden', !isControl);
+  document.getElementById('btn-gaze-toggle')?.classList.toggle('hidden', !isControl);
+  document.getElementById('gaze-setting-row')?.classList.toggle('hidden', !isControl);
+
+  if (!isControl && (cameraStandby || gazeInputActive)) {
+    stopCameraStandby();
   }
 
   applyDisplayRoleConstraints();
@@ -133,22 +152,13 @@ function changeDisplayRole(role) {
 }
 
 function applyDisplayRoleConstraints() {
-  const actionArea = document.getElementById('board-action-area');
-  const fixedNotice = document.getElementById('board-fixed-notice');
   const peekBtn = document.getElementById('btn-choice-peek-board');
-
-  if (displayRole === 'board') {
-    actionArea?.classList.add('hidden');
-    fixedNotice?.classList.remove('hidden');
-  } else {
-    actionArea?.classList.remove('hidden');
-    fixedNotice?.classList.add('hidden');
-  }
-
   if (peekBtn) {
-    // コントロール固定時は盤面へ戻らない（盤面情報バーを上部表示）
-    peekBtn.classList.toggle('hidden', displayRole === 'control');
+    // コントロール専用機では盤面へ戻らない（上部プルダウンから通常モードへ切替可能）
+    peekBtn.classList.toggle('hidden', true);
   }
+
+  setBoardPostControlsVisible(isAwaitingPostRoll);
 
   // ゲーム開始前モーダル中は何もしない
   if (!document.getElementById('setup-modal').classList.contains('hidden')) return;
@@ -158,28 +168,12 @@ function applyDisplayRoleConstraints() {
     document.getElementById('choice-screen').classList.add('hidden');
     document.getElementById('dice-screen').classList.add('hidden');
     document.getElementById('result-modal').classList.remove('hidden');
+    setBoardPostControlsVisible(false);
     return;
   }
 
-  if (displayRole === 'board') {
-    // 盤面表示（固定）：常に盤面を表示し、選択画面・サイコロ画面は開かない
-    setGazeInputActive(false);
-    document.getElementById('choice-screen').classList.add('hidden');
-    document.getElementById('dice-screen').classList.add('hidden');
-    if (isDiceRolling) {
-      showBoardStageDice();
-    } else if (isAwaitingPostRoll) {
-      showBoardStageDice();
-    } else if (!isMoving) {
-      if (logicalScreen === 'dice') {
-        renderDiceSlots();
-        showBoardStageDice();
-      } else {
-        updateBoardThinkingInstruction();
-      }
-    }
-  } else if (displayRole === 'control') {
-    // コントロール表示（固定）：移動アニメーション中以外は常に選択画面またはサイコロ画面を表示
+  if (displayRole === 'control') {
+    // コントロール表示（専用機）：移動アニメーション中以外は常に全画面の選択／サイコロ画面を表示
     if (isMoving) {
       document.getElementById('choice-screen').classList.add('hidden');
       document.getElementById('dice-screen').classList.add('hidden');
@@ -188,21 +182,23 @@ function applyDisplayRoleConstraints() {
         openDiceScreenLocal(true);
       }
     } else {
-      // board状態であってもコントロール端末は即座に選択画面を表示して待機
       openChoiceScreenLocal(true);
     }
   } else {
-    // 両画面（同期）：logicalScreen に従って両端末が同じ画面を表示
-    if (logicalScreen === 'choice') {
-      openChoiceScreenLocal(false);
-    } else if (logicalScreen === 'dice') {
-      if (document.getElementById('dice-screen').classList.contains('hidden')) {
-        openDiceScreenLocal(false);
+    // 通常モード：全画面オーバーレイは一切開かず、盤面中央パネルで完結
+    setGazeInputActive(false);
+    document.getElementById('choice-screen').classList.add('hidden');
+    document.getElementById('dice-screen').classList.add('hidden');
+    if (isDiceRolling || isAwaitingPostRoll) {
+      showBoardStageDice();
+      setBoardPostControlsVisible(isAwaitingPostRoll);
+    } else if (!isMoving) {
+      if (logicalScreen === 'dice') {
+        renderDiceSlots();
+        showBoardStageDice(null, true);
+      } else {
+        updateBoardThinkingInstruction(false);
       }
-    } else {
-      setGazeInputActive(false);
-      document.getElementById('choice-screen').classList.add('hidden');
-      document.getElementById('dice-screen').classList.add('hidden');
     }
   }
 }
@@ -220,17 +216,25 @@ function startTouchCooldown(durationMs = TOUCH_COOLDOWN_MS) {
   document.getElementById('choice-left')?.classList.add('touch-locked');
   document.getElementById('choice-right')?.classList.add('touch-locked');
   document.getElementById('dice-gaze-zone')?.classList.add('touch-locked');
+  document.getElementById('board-choice-card-roll')?.classList.add('touch-locked');
+  document.getElementById('board-choice-card-move')?.classList.add('touch-locked');
+  document.getElementById('board-stage-dice')?.classList.add('touch-locked');
 
   updateChoiceScreenSubtexts();
   updateDiceScreenInstructionText();
+  updateCenterStageLockTexts();
 
   touchLockTimerId = setTimeout(() => {
     touchLockTimerId = null;
     document.getElementById('choice-left')?.classList.remove('touch-locked');
     document.getElementById('choice-right')?.classList.remove('touch-locked');
     document.getElementById('dice-gaze-zone')?.classList.remove('touch-locked');
+    document.getElementById('board-choice-card-roll')?.classList.remove('touch-locked');
+    document.getElementById('board-choice-card-move')?.classList.remove('touch-locked');
+    document.getElementById('board-stage-dice')?.classList.remove('touch-locked');
     updateChoiceScreenSubtexts();
     updateDiceScreenInstructionText();
+    updateCenterStageLockTexts();
   }, durationMs);
 }
 
@@ -299,9 +303,9 @@ function updateSyncStatusBadge() {
 }
 
 function showSyncInfoAlert() {
-  const roleLabel = displayRole === 'both' ? '両画面（同期）' : (displayRole === 'board' ? '盤面表示（固定）' : 'コントロール表示（固定）');
+  const roleLabel = displayRole === 'control' ? 'コントロール表示（専用機）' : '通常モード（盤面で操作）';
   if (syncEnabled && currentRoomCode) {
-    alert(`【2台リアルタイム同期中】\nルーム番号: ${currentRoomCode}\nこの端末の表示役割: ${roleLabel}\n\n右上のメニューから「両画面」「盤面表示」「コントロール表示」をいつでも切り替えられます。`);
+    alert(`【2台リアルタイム同期中】\nルーム番号: ${currentRoomCode}\nこの端末の表示モード: ${roleLabel}\n\n上部のメニューから「通常モード」「コントロール表示」をいつでも切り替えられます。`);
   } else {
     alert(`現在は「1台モード（オフライン）」で動作中です。\n表示役割: ${roleLabel}`);
   }
@@ -427,7 +431,7 @@ async function joinExistingRoom() {
 
     restoreFromSnapshot(roomData.snapshot);
 
-    const wantStandby = document.getElementById('chk-camera-standby')?.checked;
+    const wantStandby = displayRole === 'control' && document.getElementById('chk-camera-standby')?.checked;
     if (wantStandby && !cameraStandby) {
       startCameraStandby();
     }
@@ -463,6 +467,7 @@ function restoreFromSnapshot(snap) {
 
   actionSessionId++;
   clearBoardStageTimer();
+  setBoardPostControlsVisible(false);
   isMoving = false;
   isDiceRolling = false;
   isAwaitingPostRoll = false;
@@ -506,24 +511,24 @@ function processGameEvent(ev, snapshot) {
 
     case 'OPEN_CHOICE':
       logicalScreen = 'choice';
-      if (displayRole === 'board') {
-        updateBoardThinkingInstruction();
-      } else {
+      if (displayRole === 'control') {
         openChoiceScreenLocal(true);
+      } else {
+        updateBoardThinkingInstruction(true);
       }
       break;
 
     case 'HIDE_CHOICE':
       logicalScreen = 'board';
-      if (displayRole === 'both') {
-        hideChoiceScreenTemporarilyLocal();
+      if (displayRole === 'normal') {
+        updateBoardThinkingInstruction(false);
       }
       break;
 
     case 'OPEN_DICE':
       logicalScreen = 'dice';
       notifyBoardRollChosen();
-      if (displayRole !== 'board') {
+      if (displayRole === 'control') {
         openDiceScreenLocal(true);
       }
       break;
@@ -699,7 +704,7 @@ function soundVictory() {
  * 8. 内蔵カメラ待機 ＆ 眼鏡・曖昧視線・顔向き優先判定
  * ========================================================= */
 async function toggleCameraStandby() {
-  if (cameraLoading) return;
+  if (displayRole !== 'control' || cameraLoading) return;
   if (cameraStandby) {
     stopCameraStandby();
   } else {
@@ -940,6 +945,7 @@ function calibrateGazeCenter(event) {
 
 async function toggleGazeInputMode(event) {
   if (event) event.stopPropagation();
+  if (displayRole !== 'control') return;
 
   if (gazeInputActive) {
     setGazeInputActive(false);
@@ -1221,8 +1227,8 @@ function initGazeSettings() {
       showGazeGauge = saved === 'true';
     }
     const savedRole = localStorage.getItem('umigame_display_role');
-    if (savedRole && ['both', 'board', 'control'].includes(savedRole)) {
-      displayRole = savedRole;
+    if (savedRole) {
+      displayRole = normalizeDisplayRole(savedRole);
     }
   } catch (e) {}
   applyGazeGaugeVisibility();
@@ -1352,6 +1358,35 @@ function setupTouchListeners() {
     if (isDiceRolling || isAwaitingPostRoll) return;
     if (isTouchLocked()) return; // 連続タッチ防止（1秒ロック中）
     stopGazeTracking();
+    triggerDiceRoll(false);
+  });
+
+  // 通常モード：盤面中央の2択カード＆特大サイコロを直接タッチで操作（1秒クールダウン付き）
+  const boardRollCard = document.getElementById('board-choice-card-roll');
+  const boardMoveCard = document.getElementById('board-choice-card-move');
+  const boardStageDice = document.getElementById('board-stage-dice');
+
+  boardRollCard?.addEventListener('click', () => {
+    if (displayRole !== 'normal') return;
+    if (isMoving || isDiceRolling || isAwaitingPostRoll || logicalScreen === 'dice') return;
+    if (boardRollCard.classList.contains('is-disabled') || boardRollCard.classList.contains('is-selected') || boardRollCard.classList.contains('is-unselected')) return;
+    if (isTouchLocked()) return;
+    selectChoiceRoll(false);
+  });
+
+  boardMoveCard?.addEventListener('click', () => {
+    if (displayRole !== 'normal') return;
+    if (isMoving || isDiceRolling || isAwaitingPostRoll || logicalScreen === 'dice') return;
+    if (boardMoveCard.classList.contains('is-disabled') || boardMoveCard.classList.contains('is-selected') || boardMoveCard.classList.contains('is-unselected')) return;
+    if (isTouchLocked()) return;
+    selectChoiceMove(false);
+  });
+
+  boardStageDice?.addEventListener('click', () => {
+    if (displayRole !== 'normal') return;
+    if (!boardStageDice.classList.contains('is-rollable')) return;
+    if (isMoving || isDiceRolling || isAwaitingPostRoll) return;
+    if (isTouchLocked()) return;
     triggerDiceRoll(false);
   });
 }
@@ -1487,7 +1522,7 @@ async function startGame() {
   isAwaitingPostRoll = false;
   pendingRollData = null;
 
-  const wantStandby = document.getElementById('chk-camera-standby')?.checked;
+  const wantStandby = displayRole === 'control' && document.getElementById('chk-camera-standby')?.checked;
   if (wantStandby && !cameraStandby) {
     startCameraStandby();
   }
@@ -1718,12 +1753,13 @@ function showBoardStageChoice(selectedOption = null) {
   stage.classList.remove('hidden');
 }
 
-function showBoardStageDice(headerHtml = null) {
+function showBoardStageDice(headerHtml = null, rollable = false) {
   if (players.length === 0) return;
   const stage = document.getElementById('board-main-stage');
   const choicePanel = document.getElementById('board-stage-choice');
   const dicePanel = document.getElementById('board-stage-dice');
   const headerEl = document.getElementById('board-stage-dice-header');
+  const hintEl = document.getElementById('center-dice-tap-hint');
   if (!stage || !choicePanel || !dicePanel) return;
 
   if (headerEl) {
@@ -1737,12 +1773,55 @@ function showBoardStageDice(headerHtml = null) {
     }
   }
 
+  const canTapRoll = Boolean(rollable && displayRole === 'normal' && !isMoving && !isDiceRolling && !isAwaitingPostRoll);
+  dicePanel.classList.toggle('is-rollable', canTapRoll);
+  if (hintEl) {
+    hintEl.classList.toggle('hidden', !canTapRoll);
+  }
+
   choicePanel.classList.add('hidden');
   dicePanel.classList.remove('hidden');
   stage.classList.remove('hidden');
+  updateCenterStageLockTexts();
 }
 
-function updateBoardThinkingInstruction() {
+function updateCenterStageLockTexts() {
+  const locked = isTouchLocked();
+  const count = currentTurnDices.length;
+  const rollSub = document.getElementById('board-choice-card-roll-sub');
+  const moveSub = document.getElementById('board-choice-card-move-sub');
+  const rollCard = document.getElementById('board-choice-card-roll');
+  const moveCard = document.getElementById('board-choice-card-move');
+
+  const isPickedState =
+    rollCard?.classList.contains('is-selected') ||
+    moveCard?.classList.contains('is-selected');
+
+  if (rollSub && moveSub && !isPickedState && players.length > 0) {
+    if (locked) {
+      rollSub.innerText = '⏳ すこしまってね…';
+      moveSub.innerText = count === 0 ? '※1個目は振る' : '⏳ すこしまってね…';
+    } else {
+      rollSub.innerText = `${count + 1}個目`;
+      if (count === 0) {
+        moveSub.innerText = '※1個目は振る';
+      } else {
+        const sum = currentTurnDices.reduce((a, b) => a + b, 0);
+        const steps = sum * count;
+        const curLoc = findTurtleLocation(players[activePlayerIndex].id);
+        const projectedPos = (curLoc.pos + steps) % BOARD_SIZE;
+        moveSub.innerText = `→ ${projectedPos}番マス`;
+      }
+    }
+  }
+
+  const hintEl = document.getElementById('center-dice-tap-hint');
+  if (hintEl && !hintEl.classList.contains('hidden')) {
+    hintEl.innerText = locked ? '⏳ 少し待ってからタッチしてね…' : '👆 タッチしてサイコロを振る！';
+  }
+}
+
+function updateBoardThinkingInstruction(withCooldown = false) {
   if (players.length === 0) return;
   const activePlayer = players[activePlayerIndex];
   const decisionMaker = getDecisionMaker(activePlayer.id);
@@ -1763,6 +1842,11 @@ function updateBoardThinkingInstruction() {
     }
   }
   showBoardStageChoice(null);
+  if (withCooldown && displayRole === 'normal') {
+    startTouchCooldown(TOUCH_COOLDOWN_MS);
+  } else {
+    updateCenterStageLockTexts();
+  }
 }
 
 function notifyBoardRollChosen() {
@@ -1783,7 +1867,10 @@ function notifyBoardRollChosen() {
     if (mySession !== actionSessionId || isMoving) return;
     if (logicalScreen === 'dice' && !isDiceRolling && !isAwaitingPostRoll) {
       renderDiceSlots();
-      showBoardStageDice();
+      showBoardStageDice(null, true);
+      if (displayRole === 'normal') {
+        startTouchCooldown(TOUCH_COOLDOWN_MS);
+      }
     }
   }, 1100);
 }
@@ -1830,7 +1917,7 @@ function openChoiceScreen() {
 }
 
 function openChoiceScreenLocal(withCooldown = true) {
-  if (players.length === 0 || displayRole === 'board') return;
+  if (players.length === 0 || displayRole !== 'control') return;
   setGazeInputActive(false);
 
   const activePlayer = players[activePlayerIndex];
@@ -1914,7 +2001,7 @@ function openDiceScreen() {
 
 function openDiceScreenLocal(withCooldown = true) {
   initAudio();
-  if (displayRole === 'board') return;
+  if (displayRole !== 'control') return;
 
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
@@ -1972,7 +2059,7 @@ function triggerDiceRollLocal(rollVal) {
   clearBoardStageTimer();
 
   // 盤面固定端末以外では、万一閉じていたらダイス画面を開く
-  if (displayRole !== 'board' && document.getElementById('dice-screen').classList.contains('hidden')) {
+  if (displayRole === 'control' && document.getElementById('dice-screen').classList.contains('hidden')) {
     openDiceScreenLocal(false);
     isDiceRolling = true;
   }
@@ -1994,7 +2081,7 @@ function triggerDiceRollLocal(rollVal) {
   const rollerDot = roller ? `<span class="stage-role-dot" style="background:${roller.color};"></span>` : '';
   renderDiceSlots({ rolling: true });
   showBoardStageDice(`${rollerDot}🎲 コロコロコロ…`);
-  if (displayRole === 'board' && roller) {
+  if (displayRole === 'normal' && roller) {
     document.getElementById('turn-instruction').innerHTML =
       `🎲 <b>${getFullDisplayName(roller)}</b> がサイコロを振っています…`;
   }
@@ -2030,15 +2117,15 @@ function triggerDiceRollLocal(rollVal) {
     res.classList.remove('hidden');
     msg.innerText = '「🔄 やり直し」または「▶ 次へ」を選んでください';
 
-    if (displayRole === 'board') {
+    if (displayRole === 'normal') {
       if (sum >= 8) {
         document.getElementById('turn-instruction').innerHTML =
-          `🎲 出目: <b>${rollVal}</b>（合計 ${sum} 💥 バースト・仮）操作端末の「次へ」待ち…`;
+          `🎲 出目: <b>${rollVal}</b>（合計 ${sum} 💥 バースト・仮）「やり直し」か「次へ」を押してください`;
       } else {
         const curLoc = findTurtleLocation(players[activePlayerIndex].id);
         const projectedPos = (curLoc.pos + targetSteps) % BOARD_SIZE;
         document.getElementById('turn-instruction').innerHTML =
-          `🎲 出目: <b>${rollVal}</b>（合計 ${sum} → ${targetSteps}マス／<b>${projectedPos}番</b>・仮）操作端末の「次へ」待ち…`;
+          `🎲 出目: <b>${rollVal}</b>（合計 ${sum} → ${targetSteps}マス／<b>${projectedPos}番</b>・仮）「やり直し」か「次へ」を押してください`;
       }
     }
 
@@ -2046,6 +2133,7 @@ function triggerDiceRollLocal(rollVal) {
     isAwaitingPostRoll = true;
     // 「やり直し」「次へ」ボタンは即押し可能にする
     redoArea.classList.remove('hidden');
+    setBoardPostControlsVisible(true);
   }, 800);
 }
 
@@ -2069,8 +2157,9 @@ function handleDiceRedoLocal() {
     const p = players[activePlayerIndex];
     const dot = `<span class="stage-role-dot" style="background:${p.color};"></span>`;
     const diceNum = currentTurnDices.length + 1;
-    showBoardStageDice(`${dot}🔄 やり直し！もう一度振ります（${diceNum}個目）`);
-    if (displayRole === 'board') {
+    setBoardPostControlsVisible(false);
+    showBoardStageDice(`${dot}🔄 やり直し！もう一度振ります（${diceNum}個目）`, true);
+    if (displayRole === 'normal') {
       document.getElementById('turn-instruction').innerHTML =
         `<span class="choice-status-roll">🔄 やり直し！</span> <b>${getFullDisplayName(p)}</b> が${diceNum}個目を振り直します…`;
     }
@@ -2101,6 +2190,7 @@ function confirmPendingRollLocal(rollPayload) {
   setGazeInputActive(false);
   document.getElementById('dice-redo-area').classList.add('hidden');
   document.getElementById('dice-screen').classList.add('hidden');
+  setBoardPostControlsVisible(false);
 
   const dataToUse = rollPayload || pendingRollData;
   pendingRollData = null;
@@ -2131,25 +2221,16 @@ function applyRollResultToBoard(lastRoll, sum, count, targetSteps) {
 
     if (currentTurnDices.length < 3) {
       logicalScreen = 'board';
-      document.getElementById('btn-go-choice').disabled = false;
-      if (displayRole === 'board') {
-        updateBoardThinkingInstruction();
-      } else {
-        document.getElementById('turn-instruction').innerHTML =
-          `行き先（<b>${projectedPos}番マス</b>）を確認して、「選択画面に進む」を押してください。`;
-        showBoardStageDice();
-      }
-
-      // コントロール表示（固定）端末は即座に次の選択画面（振る／移動する）を表示
       if (displayRole === 'control') {
         openChoiceScreenLocal(true);
+      } else {
+        updateBoardThinkingInstruction(true);
       }
 
       saveSnapshotIfSynced('board');
     } else {
       // 3個目を振り終えた場合は自動的に移動開始
       const mySession = actionSessionId;
-      document.getElementById('btn-go-choice').disabled = true;
       setTimeout(() => {
         if (mySession === actionSessionId && currentTurnDices.length === 3 && !isMoving) {
           executeStepMovementLocal(activePlayerIndex, targetSteps, false);
@@ -2195,7 +2276,6 @@ function handleBurst(lastRoll, totalSum) {
   const bDot = bp ? `<span class="stage-role-dot" style="background:${bp.color};"></span>` : '';
   renderDiceSlots();
   showBoardStageDice(`${bDot}💥 残念！スタートに戻ります！`);
-  document.getElementById('btn-go-choice').disabled = true;
   const activePlayer = players[activePlayerIndex];
 
   const instructionEl = document.getElementById('turn-instruction');
@@ -2242,7 +2322,6 @@ async function executeStepMovementLocal(movingPlayerId, totalSteps, fromChoice =
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
   document.getElementById('dice-screen').classList.add('hidden');
-  document.getElementById('btn-go-choice').disabled = true;
 
   const movingPlayer = players[movingPlayerId];
   const instructionEl = document.getElementById('turn-instruction');
@@ -2318,7 +2397,6 @@ function awardLapBonus(movingGroup) {
 function endTurn() {
   clearTargetHighlight();
   currentTurnDices = [];
-  document.getElementById('btn-go-choice').disabled = false;
 
   clearBoardStageTimer();
   renderDiceSlots();
@@ -2330,9 +2408,12 @@ function endTurn() {
   const isFinished = !document.getElementById('result-modal').classList.contains('hidden');
   logicalScreen = isFinished ? 'result' : 'board';
 
-  // コントロール固定端末は次のプレイヤーの選択画面を自動表示
-  if (!isFinished && displayRole === 'control') {
-    openChoiceScreenLocal(true);
+  if (!isFinished) {
+    if (displayRole === 'control') {
+      openChoiceScreenLocal(true);
+    } else {
+      startTouchCooldown(TOUCH_COOLDOWN_MS);
+    }
   }
 
   saveSnapshotIfSynced(logicalScreen);
@@ -2341,6 +2422,7 @@ function endTurn() {
 function finishGameLocal() {
   logicalScreen = 'result';
   hideBoardMainStage();
+  setBoardPostControlsVisible(false);
   setGazeInputActive(false);
   document.getElementById('choice-screen').classList.add('hidden');
   document.getElementById('dice-screen').classList.add('hidden');
@@ -2374,6 +2456,38 @@ function finishGameLocal() {
 /* =========================================================
  * 15. 描画・UI更新
  * ========================================================= */
+function getContrastTextColor(hex) {
+  const clean = (hex || '#334155').replace('#', '');
+  const r = parseInt(clean.substring(0, 2), 16) || 0;
+  const g = parseInt(clean.substring(2, 4), 16) || 0;
+  const b = parseInt(clean.substring(4, 6), 16) || 0;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#0f172a' : '#ffffff';
+}
+
+function createTurtleSvgHtml(hex) {
+  return `
+    <svg class="turtle-svg" viewBox="0 0 64 64" aria-hidden="true">
+      <!-- しっぽ -->
+      <polygon points="32,61 28,51 36,51" fill="${hex}" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round"/>
+      <!-- 後ろひれ -->
+      <ellipse cx="19" cy="48" rx="6.5" ry="4.2" transform="rotate(-38 19 48)" fill="${hex}" stroke="#ffffff" stroke-width="2.6"/>
+      <ellipse cx="45" cy="48" rx="6.5" ry="4.2" transform="rotate(38 45 48)" fill="${hex}" stroke="#ffffff" stroke-width="2.6"/>
+      <!-- 前ひれ（ウミガメの大きなフリッパー） -->
+      <ellipse cx="12" cy="28" rx="9.5" ry="5" transform="rotate(-24 12 28)" fill="${hex}" stroke="#ffffff" stroke-width="2.6"/>
+      <ellipse cx="52" cy="28" rx="9.5" ry="5" transform="rotate(24 52 28)" fill="${hex}" stroke="#ffffff" stroke-width="2.6"/>
+      <!-- 頭 -->
+      <circle cx="32" cy="11.5" r="7.2" fill="${hex}" stroke="#ffffff" stroke-width="2.6"/>
+      <circle cx="29.4" cy="9.6" r="1.4" fill="#0f172a"/>
+      <circle cx="34.6" cy="9.6" r="1.4" fill="#0f172a"/>
+      <!-- 甲羅 -->
+      <ellipse cx="32" cy="34.5" rx="16.5" ry="18.5" fill="${hex}" stroke="#ffffff" stroke-width="3"/>
+      <!-- 甲羅のさりげない模様 -->
+      <ellipse cx="32" cy="34.5" rx="11.5" ry="13" fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1.6"/>
+    </svg>
+  `;
+}
+
 function renderBoard() {
   const activeMovingPlayer = players[activePlayerIndex];
   let activeMovingId = null;
@@ -2409,17 +2523,13 @@ function renderBoard() {
         piece.classList.add('top-turtle');
       }
 
-      piece.style.backgroundColor = p.color;
       piece.style.zIndex = indexInStack + 1;
 
       const offsetY = startOffsetY - (indexInStack * stepY);
       piece.style.transform = `translateY(${offsetY}px)${isTop && count > 1 ? ' scale(1.12)' : ''}`;
 
-      if (isBottom || isTop || count <= 2) {
-        piece.innerText = p.id + 1;
-      } else {
-        piece.innerText = '';
-      }
+      const numText = (isBottom || isTop || count <= 2) ? String(p.id + 1) : '';
+      piece.innerHTML = createTurtleSvgHtml(p.color) + (numText ? `<span class="turtle-num">${numText}</span>` : '');
 
       piece.title = `${getFullDisplayName(p)} (${indexInStack + 1}段目)`;
 
@@ -2429,10 +2539,13 @@ function renderBoard() {
       if (isMovingTurtle || isDecisionTurtle) {
         const labelBox = document.createElement('div');
         labelBox.className = 'turtle-role-labels';
+        const tagTextColor = getContrastTextColor(p.color);
 
         if (isDecisionTurtle) {
           const decBadge = document.createElement('span');
           decBadge.className = 'role-badge badge-decision';
+          decBadge.style.backgroundColor = p.color;
+          decBadge.style.color = tagTextColor;
           decBadge.innerText = '指示→';
           labelBox.appendChild(decBadge);
         }
@@ -2440,6 +2553,8 @@ function renderBoard() {
         if (isMovingTurtle) {
           const movBadge = document.createElement('span');
           movBadge.className = 'role-badge badge-moving';
+          movBadge.style.backgroundColor = p.color;
+          movBadge.style.color = tagTextColor;
           movBadge.innerText = '移動→';
           labelBox.appendChild(movBadge);
         }
@@ -2461,24 +2576,20 @@ function updateUI() {
   const badge = document.getElementById('active-player-badge');
   badge.innerText = getFullDisplayName(activePlayer);
   badge.style.backgroundColor = activePlayer.color;
+  badge.style.color = getContrastTextColor(activePlayer.color);
 
-  const instructionEl = document.getElementById('turn-instruction');
-  if (displayRole === 'board') {
-    updateBoardThinkingInstruction();
+  if (displayRole === 'normal') {
+    updateBoardThinkingInstruction(false);
   } else {
-    if (activePlayer.id === decisionMaker.id) {
-      instructionEl.innerText = `${getFullDisplayName(activePlayer)} の手番です。コマを確認して「選択画面に進む」を押してください。`;
-    } else {
-      instructionEl.innerHTML = `
-        移動・サイコロは <b>${getFullDisplayName(activePlayer)}</b> ですが、<br>
-        背中に乗っている <b>${getFullDisplayName(decisionMaker)}</b> が指示役です！
-      `;
-    }
-    if (!isMoving && !isDiceRolling && !isAwaitingPostRoll) {
-      if (currentTurnDices.length > 0) {
-        showBoardStageDice();
+    const instructionEl = document.getElementById('turn-instruction');
+    if (instructionEl) {
+      if (activePlayer.id === decisionMaker.id) {
+        instructionEl.innerText = `${getFullDisplayName(activePlayer)} の手番です。`;
       } else {
-        showBoardStageChoice(null);
+        instructionEl.innerHTML = `
+          移動・サイコロは <b>${getFullDisplayName(activePlayer)}</b> ですが、<br>
+          背中に乗っている <b>${getFullDisplayName(decisionMaker)}</b> が指示役です！
+        `;
       }
     }
   }
@@ -2496,13 +2607,14 @@ function updateUI() {
     const isDecision = (p.id === decisionMaker.id);
     const isMovingTurtle = (p.id === activePlayer.id);
     const isCoMoving = movingStack.includes(p.id) && !isMovingTurtle && !isDecision;
+    const tagTextColor = getContrastTextColor(p.color);
 
     let tagsHtml = '';
     if (isDecision) {
-      tagsHtml += `<span class="status-tag tag-decision">指示</span>`;
+      tagsHtml += `<span class="status-tag tag-decision" style="background:${p.color}; color:${tagTextColor};">指示</span>`;
     }
     if (isMovingTurtle) {
-      tagsHtml += `<span class="status-tag tag-moving">移動</span>`;
+      tagsHtml += `<span class="status-tag tag-moving" style="background:${p.color}; color:${tagTextColor};">移動</span>`;
     }
     if (isCoMoving) {
       tagsHtml += `<span class="status-tag tag-co-moving">ともに移動</span>`;
@@ -2561,6 +2673,7 @@ function resetGame() {
 function resetGameLocal() {
   actionSessionId++;
   clearBoardStageTimer();
+  setBoardPostControlsVisible(false);
   setGazeInputActive(false);
   detachRoomListener();
 
@@ -2601,7 +2714,6 @@ function resetGameLocal() {
   document.getElementById('game-log').innerHTML = '';
 
   renderDiceSlots();
-  document.getElementById('btn-go-choice').disabled = false;
 
   renderBoard();
 

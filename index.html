@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 
@@ -132,9 +132,8 @@
       <span id="deck-count-badge" class="badge">残り卵カード: 18枚</span>
       <span id="sync-status-badge" class="sync-badge" onclick="showSyncInfoAlert()" title="現在の同期状態">📱 1台モード</span>
       <select id="display-role-select" class="display-role-select" onchange="changeDisplayRole(this.value)" title="この端末の画面表示役割を切り替えます">
-        <option value="both">🖥️ 両画面（同期）</option>
-        <option value="board">🗺️ 盤面表示（固定）</option>
-        <option value="control">🎮 コントロール表示（固定）</option>
+        <option value="normal">🖥️ 通常モード</option>
+        <option value="control">🎮 コントロール表示</option>
       </select>
     </div>
     <div class="header-right">
@@ -184,25 +183,22 @@
           <div id="join-status-msg" class="sync-status-msg hidden"></div>
         </div>
 
-        <!-- この端末の表示役割（両画面 / 盤面固定 / コントロール固定） -->
+        <!-- この端末の表示役割（通常モード / コントロール表示） -->
         <div class="role-select-box">
-          <div class="role-select-title">📺 この端末の表示画面：</div>
-          <div class="role-mode-tabs">
-            <button type="button" id="btn-role-both" class="btn-role-tab active" onclick="setDisplayRole('both')">
-              🖥️ 両画面<br><small>同期デバイスと連動</small>
-            </button>
-            <button type="button" id="btn-role-board" class="btn-role-tab" onclick="setDisplayRole('board')">
-              🗺️ 盤面表示<br><small>常に盤面を固定</small>
+          <div class="role-select-title">📺 この端末の表示モード：</div>
+          <div class="role-mode-tabs role-mode-tabs-2">
+            <button type="button" id="btn-role-normal" class="btn-role-tab active" onclick="setDisplayRole('normal')">
+              🖥️ 通常モード<br><small>盤面中央を直接タッチして進行</small>
             </button>
             <button type="button" id="btn-role-control" class="btn-role-tab" onclick="setDisplayRole('control')">
-              🎮 コントロール表示<br><small>常に操作画面を固定</small>
+              🎮 コントロール表示<br><small>操作専用機（視線入力対応）</small>
             </button>
           </div>
         </div>
       </div>
 
       <!-- カメラ・視線設定（各端末ごとの設定） -->
-      <div class="gaze-setting-row">
+      <div id="gaze-setting-row" class="gaze-setting-row hidden">
         <label class="gaze-checkbox-label">
           <input type="checkbox" id="chk-camera-standby">
           <span>📷 この端末でカメラ視線入力を待機起動（自動正面合わせ対応）</span>
@@ -298,6 +294,7 @@
                 <div id="center-dice-3" class="dice center-dice hidden">-</div>
               </div>
               <div id="center-dice-calc" class="center-dice-calc">合計: 0 × 0個 = 0マス</div>
+              <div id="center-dice-tap-hint" class="center-dice-tap-hint hidden">👆 タッチしてサイコロを振る！</div>
             </div>
           </div>
 
@@ -315,7 +312,7 @@
             <div id="active-player-badge" class="player-pill">P1</div>
           </div>
           <div id="turn-instruction" class="turn-instruction">
-            コマの位置を確認して「選択画面に進む」を押してください
+            盤面中央のパネルをタッチして進めてください
           </div>
 
           <!-- ダイス表示エリア -->
@@ -330,14 +327,14 @@
             </div>
           </div>
 
-          <!-- 操作ボタン：クリックしてから選択画面へ移動 -->
-          <div id="board-action-area" class="action-buttons-single">
-            <button id="btn-go-choice" class="btn-go-choice" onclick="openChoiceScreen()">
-              ▶ 選択画面に進む
+          <!-- 通常モード用：サイコロ後の「やり直し」「次へ」ボタン（案B：右パネル配置） -->
+          <div id="board-post-controls" class="board-post-controls hidden">
+            <button type="button" id="btn-board-redo" class="btn-board-redo" onclick="handleDiceRedo(event)">
+              🔄 やり直し
             </button>
-          </div>
-          <div id="board-fixed-notice" class="board-fixed-notice hidden">
-            🗺️ 盤面表示モード中（操作端末から進めます）
+            <button type="button" id="btn-board-next" class="btn-board-next" onclick="handleDiceNext(event)">
+              ▶ 次へ
+            </button>
           </div>
         </div>
 
@@ -365,6 +362,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=16"></script>
+  <script src="script.js?v=17"></script>
 </body>
 </html>
