@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ウミガメの島</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 
@@ -249,21 +249,59 @@
       <!-- 左側：盤面エリア -->
       <div class="board-wrapper">
         <div id="board" class="board-oval-container">
-          <!-- 中央：現在の卵カード置き場 -->
+          <!-- 上部（スタート0番の下）：周回ボーナス（現在の産卵場）コンパクトパネル -->
           <div class="board-center">
             <div class="egg-card-slot">
-              <span class="egg-label">現在の産卵場</span>
+              <div class="egg-slot-texts">
+                <span class="egg-label">🥚 現在の産卵場</span>
+                <span class="egg-sub">周回ボーナス</span>
+              </div>
               <div id="current-egg-card" class="egg-card">?</div>
-              <span class="egg-sub">周回ボーナス</span>
             </div>
             <div id="board-message" class="board-message">ゲーム準備中</div>
           </div>
+
+          <!-- 盤面中央メインステージ（選択パネル ⇔ 特大サイコロ表示） -->
+          <div id="board-main-stage" class="board-main-stage hidden" aria-live="polite">
+            <!-- ビューA：選択パネル（振る ／ 移動する） -->
+            <div id="board-stage-choice" class="board-stage-panel hidden">
+              <div id="board-stage-choice-header" class="board-stage-header">
+                🤔 指示役が考え中…
+              </div>
+              <div class="board-stage-choice-grid">
+                <div id="board-choice-card-roll" class="board-choice-card card-roll">
+                  <span class="choice-picked-badge">✓ 選択！</span>
+                  <div class="board-choice-card-icon">🎲</div>
+                  <div class="board-choice-card-title">サイコロを振る</div>
+                  <div id="board-choice-card-roll-sub" class="board-choice-card-sub">1個目</div>
+                </div>
+                <div id="board-choice-card-move" class="board-choice-card card-move">
+                  <span class="choice-picked-badge">✓ 選択！</span>
+                  <div class="board-choice-card-icon">🐢</div>
+                  <div id="board-choice-card-move-title" class="board-choice-card-title">移動する</div>
+                  <div id="board-choice-card-move-sub" class="board-choice-card-sub">※1個目は振る</div>
+                </div>
+              </div>
+              <div id="board-stage-choice-footer" class="board-stage-choice-footer hidden">
+                現在の出目: -
+              </div>
+            </div>
+
+            <!-- ビューB：特大サイコロ表示 -->
+            <div id="board-stage-dice" class="board-stage-panel hidden">
+              <div id="board-stage-dice-header" class="board-stage-header">
+                🎲 サイコロ
+              </div>
+              <div class="center-dice-slots">
+                <div id="center-dice-1" class="dice center-dice">-</div>
+                <div id="center-dice-2" class="dice center-dice hidden">-</div>
+                <div id="center-dice-3" class="dice center-dice hidden">-</div>
+              </div>
+              <div id="center-dice-calc" class="center-dice-calc">合計: 0 × 0個 = 0マス</div>
+            </div>
+          </div>
+
           <!-- 21個のマス目はJavaScriptで動的生成 -->
-        </div>
-        <!-- 盤面中央の選択通知テロップ（青：サイコロを振る / 緑：移動する） -->
-        <div id="board-choice-telop" class="board-choice-telop hidden" aria-live="polite">
-          <div id="board-choice-telop-main" class="board-choice-telop-main">🎲 サイコロを振る！</div>
-          <div id="board-choice-telop-sub" class="board-choice-telop-sub">1個目</div>
         </div>
       </div>
 
@@ -327,6 +365,6 @@
     </a>
   </footer>
 
-  <script src="script.js?v=14"></script>
+  <script src="script.js?v=15"></script>
 </body>
 </html>
